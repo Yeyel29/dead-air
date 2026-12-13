@@ -16,7 +16,14 @@ from pathlib import Path
 from typing import Any
 
 ASSETS_ENDPOINT = "https://apis.roblox.com/assets/v1/assets"
-ALLOWED_EXTENSIONS = {".glb", ".gltf", ".fbx"}
+CONTENT_TYPES = {
+    ".glb": "model/gltf-binary",
+    ".gltf": "model/gltf+json",
+    ".fbx": "model/fbx",
+    ".rbxm": "model/x-rbxm",
+    ".rbxmx": "model/x-rbxmx",
+}
+ALLOWED_EXTENSIONS = set(CONTENT_TYPES.keys())
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ENV_PATHS = (PROJECT_ROOT / ".env.local", PROJECT_ROOT / ".env")
 
@@ -86,10 +93,11 @@ def upload_model(
     }
     headers = {"x-api-key": api_key}
 
+    content_type = CONTENT_TYPES[file_path.suffix.lower()]
     with file_path.open("rb") as handle:
         files = {
             "request": (None, json.dumps(metadata), "application/json"),
-            "fileContent": (file_path.name, handle, "application/octet-stream"),
+            "fileContent": (file_path.name, handle, content_type),
         }
         response = requests.post(ASSETS_ENDPOINT, headers=headers, files=files, timeout=60)
 

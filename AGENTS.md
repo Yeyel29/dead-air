@@ -6,3 +6,4 @@
 - **Systems Blueprint:** See `../../dev-brain/wiki/projects/dead-air/dev/game-logic-and-systems-spec.md`.
 - **Monetization & Economy:** See `../../dev-brain/wiki/projects/dead-air/dev/monetization-and-economy.md`.
 - **Tooling & MCP Pipeline:** See `../../dev-brain/wiki/projects/dead-air/dev/tooling-and-mcp-pipeline.md`.
+- **Development Progression & Asset Pipeline:** See `../../dev-brain/wiki/projects/dead-air/dev/development-progression-and-asset-pipeline.md`.
