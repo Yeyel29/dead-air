@@ -24,6 +24,38 @@ AssetManifest.Entries = {
 		Notes = "Calibrated wall-mounted 1974 high-voltage surge relay box (2.68 x 1.38 x 3.65 studs, 1,132 tris)",
 	},
 
+	-- Milestone 2.3 Sector 1 Hero Machinery & Interactables
+	Prop_S1_HydroTurbine = {
+		AssetId = 113221966353432,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/props/prop_s1_hydro_turbine.glb",
+		PivotRule = "FloorCenter",
+	},
+	Prop_S1_BreakerPanel = {
+		AssetId = 105040647156963,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/props/prop_s1_breaker_panel.glb",
+		PivotRule = "WallBackCenter",
+	},
+	Prop_S1_CassetteDeck = {
+		AssetId = 91616325451588,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/props/prop_s1_cassette_deck.glb",
+		PivotRule = "FloorCenter",
+	},
+	Prop_S1_TelemetryReel = {
+		AssetId = 119945531490630,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/props/prop_s1_telemetry_reel.glb",
+		PivotRule = "FloorCenter",
+	},
+	Prop_S1_AirlockWorkbench = {
+		AssetId = 137822765425639,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/props/prop_s1_airlock_workbench.glb",
+		PivotRule = "FloorCenter",
+	},
+
 	-- Milestone 2.1 Modular Industrial Kit (10 pieces, <= 250 tris each)
 	Kit_PipeStraight_16 = {
 		AssetId = 132290170891245,
