@@ -56,6 +56,47 @@ AssetManifest.Entries = {
 		PivotRule = "FloorCenter",
 	},
 
+	-- Milestone 3A Sector 2 Hero Props & Pale Static Entity
+	Prop_RailCar = {
+		AssetId = 124906352759549,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/sector2/prop_rail_car.glb",
+		PivotRule = "FloorCenter",
+	},
+	Prop_S2_RelayDish = {
+		AssetId = 97729948741932,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/sector2/prop_s2_relay_dish.glb",
+		PivotRule = "FloorCenter",
+	},
+	Prop_S2_CCTVCam = {
+		AssetId = 129106391455168,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/sector2/prop_s2_cctv_cam.glb",
+		PivotRule = "WallBackCenter",
+	},
+	Entity_PaleStatic = {
+		AssetId = 110658477287069,
+		Category = "Entity",
+		ExportFile = "assets/exports/sector2/entity_pale_static.glb",
+		PivotRule = "FloorCenter",
+		Notes = "Rigged SkinnedMesh source also exported at assets/exports/sector2/entity_pale_static.fbx",
+	},
+
+	-- Milestone 3B Sector 3 Hero Props
+	Prop_S3_ServerBank = {
+		AssetId = 131734730609462,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/sector3/prop_s3_server_bank.glb",
+		PivotRule = "FloorCenter",
+	},
+	Prop_S3_AscentLever = {
+		AssetId = 91862177409892,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/sector3/prop_s3_ascent_lever.glb",
+		PivotRule = "WallBackCenter",
+	},
+
 	-- Milestone 2.1 Modular Industrial Kit (10 pieces, <= 250 tris each)
 	Kit_PipeStraight_16 = {
 		AssetId = 132290170891245,
