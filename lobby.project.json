@@ -1,0 +1,23 @@
+{
+  "name": "dead-air-lobby",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "LobbyServer": {
+        "$path": "src/lobby_server"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "LobbyClient": {
+          "$path": "src/lobby_client"
+        }
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
 --!strict
--- Dead Air server bootstrap (Rojo entrypoint)
+-- Dead Air Run Place Server Bootstrap (default.project.json / run.project.json)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -13,6 +13,7 @@ local TaskEngineService = require(Services.TaskEngineService)
 local HealthAndGhostService = require(Services.HealthAndGhostService)
 local EntityAIService = require(Services.EntityAIService)
 local ServerCoreService = require(Services.ServerCoreService)
+local MonetizationService = require(Services.MonetizationService)
 
 Remotes.EnsureAll()
 MatchDirectorService.Start()
@@ -20,5 +21,20 @@ TaskEngineService.Start()
 HealthAndGhostService.Start()
 EntityAIService.Start()
 ServerCoreService.Start()
+MonetizationService.Start()
 
-print(string.format("[Dead Air][Server] Bootstrapped | Assets: %d | Full 3-Sector Run Active (M3)", AssetManifest.Count()))
+-- Wire Run Completion Telemetry Awards & Capped Emergency Surge Revive guardrails
+ServerCoreService.SetOnRunCompleted(function(players, telemetryEarned, _grade)
+	for _, p in ipairs(players) do
+		MonetizationService.AwardTelemetry(p, telemetryEarned)
+	end
+end)
+
+MonetizationService.SetRunHooks(function(targetPlayer)
+	ServerCoreService.MarkPaidReviveUsed()
+	HealthAndGhostService.RevivePlayer(targetPlayer, 1.0, false)
+end, function()
+	return ServerCoreService.IsEscapePhase()
+end)
+
+print(string.format("[Dead Air][Server] Bootstrapped | Assets: %d | Full 3-Sector + Monetization Active (M4)", AssetManifest.Count()))

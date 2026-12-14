@@ -97,6 +97,20 @@ AssetManifest.Entries = {
 		PivotRule = "WallBackCenter",
 	},
 
+	-- Milestone 4 Surface Lobby Hero Props
+	Prop_Lobby_CRTTerminal = {
+		AssetId = 88497347482923,
+		Category = "LobbyProp",
+		ExportFile = "assets/exports/lobby/prop_lobby_crt_terminal.glb",
+		PivotRule = "FloorCenter",
+	},
+	Prop_Lobby_UGCRack = {
+		AssetId = 90095220575428,
+		Category = "LobbyProp",
+		ExportFile = "assets/exports/lobby/prop_lobby_ugc_rack.glb",
+		PivotRule = "FloorCenter",
+	},
+
 	-- Milestone 2.1 Modular Industrial Kit (10 pieces, <= 250 tris each)
 	Kit_PipeStraight_16 = {
 		AssetId = 132290170891245,
