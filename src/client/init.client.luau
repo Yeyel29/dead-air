@@ -1,5 +1,5 @@
 --!strict
--- Dead Air client bootstrap (Rojo entrypoint)
+-- Dead Air Run Place Client Bootstrap (default.project.json / run.project.json)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -14,6 +14,7 @@ local CalloutWheelController = require(Controllers.CalloutWheelController)
 local GhostCamController = require(Controllers.GhostCamController)
 local SwitchboardController = require(Controllers.SwitchboardController)
 local CRTAndDebriefUI = require(Controllers.CRTAndDebriefUI)
+local ShopAndGiftingController = require(Controllers.ShopAndGiftingController)
 
 Remotes.GetEvent(Remotes.EventNames.RigStateUpdated)
 SensoryFilterController.Start()
@@ -22,5 +23,6 @@ CalloutWheelController.Start()
 GhostCamController.Start()
 SwitchboardController.Start()
 CRTAndDebriefUI.Start()
+ShopAndGiftingController.Start()
 
-print(string.format("[Dead Air][Client] Bootstrapped | Assets: %d | Full 3-Sector Client Active (M3)", AssetManifest.Count()))
+print(string.format("[Dead Air][Client] Bootstrapped | Assets: %d | Full Client + Requisition CRT Active (M4)", AssetManifest.Count()))
