@@ -24,33 +24,127 @@ AssetManifest.Entries = {
 		Notes = "Calibrated wall-mounted 1974 high-voltage surge relay box (2.68 x 1.38 x 3.65 studs, 1,132 tris)",
 	},
 
+	-- Milestone 2.3 Sector 1 Hero Machinery & Interactables
+	Prop_S1_HydroTurbine = {
+		AssetId = 113221966353432,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/props/prop_s1_hydro_turbine.glb",
+		PivotRule = "FloorCenter",
+	},
+	Prop_S1_BreakerPanel = {
+		AssetId = 105040647156963,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/props/prop_s1_breaker_panel.glb",
+		PivotRule = "WallBackCenter",
+	},
+	Prop_S1_CassetteDeck = {
+		AssetId = 91616325451588,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/props/prop_s1_cassette_deck.glb",
+		PivotRule = "FloorCenter",
+	},
+	Prop_S1_TelemetryReel = {
+		AssetId = 119945531490630,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/props/prop_s1_telemetry_reel.glb",
+		PivotRule = "FloorCenter",
+	},
+	Prop_S1_AirlockWorkbench = {
+		AssetId = 137822765425639,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/props/prop_s1_airlock_workbench.glb",
+		PivotRule = "FloorCenter",
+	},
+
+	-- Milestone 2.1 Modular Industrial Kit (10 pieces, <= 250 tris each)
+	Kit_PipeStraight_16 = {
+		AssetId = 132290170891245,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_pipe_straight_16.glb",
+		PivotRule = "GridCorner",
+	},
+	Kit_PipeElbow_90 = {
+		AssetId = 125894877038756,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_pipe_elbow_90.glb",
+		PivotRule = "GridCorner",
+	},
+	Kit_PipeTee_Valve = {
+		AssetId = 102065268547273,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_pipe_tee.glb",
+		PivotRule = "GridCorner",
+	},
+	Kit_CableTray_16 = {
+		AssetId = 91207530241115,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_cable_tray_16.glb",
+		PivotRule = "GridCorner",
+	},
+	Kit_FloorGrate_8x8 = {
+		AssetId = 73362103248803,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_floor_grate_8x8.glb",
+		PivotRule = "FloorCenter",
+	},
+	Kit_Pillar_12 = {
+		AssetId = 89288437637546,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_pillar_12.glb",
+		PivotRule = "FloorCenter",
+	},
+	Kit_Railing_8 = {
+		AssetId = 115854863977147,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_railing_8.glb",
+		PivotRule = "FloorCenter",
+	},
+	Kit_WallVent = {
+		AssetId = 90742044978685,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_wall_vent.glb",
+		PivotRule = "WallBackCenter",
+	},
+	Kit_CagedLamp = {
+		AssetId = 83504520271285,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_caged_lamp.glb",
+		PivotRule = "GridCorner",
+	},
+	Kit_DoorFrame_10 = {
+		AssetId = 122304056810486,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_door_frame_10.glb",
+		PivotRule = "FloorCenter",
+	},
+
 	-- Milestone 2.2 UGC-Safe Split-Sense Rigs (<= 4,000 tris, single 1024 PBR atlas)
 	Rig_AcousticHeadset = {
-		AssetId = 0,
+		AssetId = 102031086871452,
 		Category = "SplitSenseRig",
 		ExportFile = "assets/exports/rigs/rig_acoustic_headset.glb",
 		PivotRule = "R15Attachment",
 	},
 	Rig_OpticVisor = {
-		AssetId = 0,
+		AssetId = 77235642430901,
 		Category = "SplitSenseRig",
 		ExportFile = "assets/exports/rigs/rig_optic_visor.glb",
 		PivotRule = "R15Attachment",
 	},
 	Rig_LinemanBackpack = {
-		AssetId = 0,
+		AssetId = 84084146147762,
 		Category = "SplitSenseRig",
 		ExportFile = "assets/exports/rigs/rig_lineman_backpack.glb",
 		PivotRule = "R15Attachment",
 	},
 	Rig_AegisHardhat = {
-		AssetId = 0,
+		AssetId = 92997575942727,
 		Category = "SplitSenseRig",
 		ExportFile = "assets/exports/rigs/rig_aegis_hardhat.glb",
 		PivotRule = "R15Attachment",
 	},
 	Rig_SwitchboardPager = {
-		AssetId = 0,
+		AssetId = 74032642870458,
 		Category = "SplitSenseRig",
 		ExportFile = "assets/exports/rigs/rig_switchboard_pager.glb",
 		PivotRule = "R15Attachment",
