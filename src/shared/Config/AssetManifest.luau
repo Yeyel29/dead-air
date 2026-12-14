@@ -24,6 +24,68 @@ AssetManifest.Entries = {
 		Notes = "Calibrated wall-mounted 1974 high-voltage surge relay box (2.68 x 1.38 x 3.65 studs, 1,132 tris)",
 	},
 
+	-- Milestone 2.1 Modular Industrial Kit (10 pieces, <= 250 tris each)
+	Kit_PipeStraight_16 = {
+		AssetId = 132290170891245,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_pipe_straight_16.glb",
+		PivotRule = "GridCorner",
+	},
+	Kit_PipeElbow_90 = {
+		AssetId = 125894877038756,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_pipe_elbow_90.glb",
+		PivotRule = "GridCorner",
+	},
+	Kit_PipeTee_Valve = {
+		AssetId = 102065268547273,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_pipe_tee.glb",
+		PivotRule = "GridCorner",
+	},
+	Kit_CableTray_16 = {
+		AssetId = 91207530241115,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_cable_tray_16.glb",
+		PivotRule = "GridCorner",
+	},
+	Kit_FloorGrate_8x8 = {
+		AssetId = 73362103248803,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_floor_grate_8x8.glb",
+		PivotRule = "FloorCenter",
+	},
+	Kit_Pillar_12 = {
+		AssetId = 89288437637546,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_pillar_12.glb",
+		PivotRule = "FloorCenter",
+	},
+	Kit_Railing_8 = {
+		AssetId = 115854863977147,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_railing_8.glb",
+		PivotRule = "FloorCenter",
+	},
+	Kit_WallVent = {
+		AssetId = 90742044978685,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_wall_vent.glb",
+		PivotRule = "WallBackCenter",
+	},
+	Kit_CagedLamp = {
+		AssetId = 83504520271285,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_caged_lamp.glb",
+		PivotRule = "GridCorner",
+	},
+	Kit_DoorFrame_10 = {
+		AssetId = 122304056810486,
+		Category = "ModularKit",
+		ExportFile = "assets/exports/kit/kit_door_frame_10.glb",
+		PivotRule = "FloorCenter",
+	},
+
 	-- Milestone 2.2 UGC-Safe Split-Sense Rigs (<= 4,000 tris, single 1024 PBR atlas)
 	Rig_AcousticHeadset = {
 		AssetId = 0,
