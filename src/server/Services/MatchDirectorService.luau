@@ -76,6 +76,23 @@ local function bindWorkbenchPrompts()
 		setupWorkbench(inst)
 	end
 	CollectionService:GetInstanceAddedSignal("AirlockWorkbench"):Connect(setupWorkbench)
+
+	-- Bind Dev Test Warp button to jump straight to Sector 2 Rail-Car Bay during M3A testing
+	local function setupDevWarp(inst: Instance)
+		local prompt = inst:FindFirstChildWhichIsA("ProximityPrompt", true)
+		if prompt then
+			prompt.Triggered:Connect(function(player: Player)
+				local char = player.Character
+				if char then
+					char:PivotTo(CFrame.new(80, 4.5, 102))
+				end
+			end)
+		end
+	end
+	for _, inst in ipairs(CollectionService:GetTagged("DevWarpToSector2")) do
+		setupDevWarp(inst)
+	end
+	CollectionService:GetInstanceAddedSignal("DevWarpToSector2"):Connect(setupDevWarp)
 end
 
 function MatchDirectorService.GetCurrentSector(): string

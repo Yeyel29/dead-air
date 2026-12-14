@@ -179,8 +179,14 @@ local function checkAllDead()
 			Message = "SIGNAL LOST — ALL CREW DOWN. RESPAWNING AT SECTOR 1 IN 4s...",
 		})
 		task.delay(4.0, function()
+			local s1 = workspace:FindFirstChild("Sector1_HydroIntake")
+			local spawnPad = s1 and s1:FindFirstChild("Sector1_Spawn")
+			local resetCf = if spawnPad and spawnPad:IsA("BasePart") then spawnPad.CFrame + Vector3.new(0, 3.5, 0) else CFrame.new(80, 4, -2)
 			for _, p in ipairs(Players:GetPlayers()) do
 				HealthAndGhostService.RevivePlayer(p, 1.0, true)
+				if p.Character then
+					p.Character:PivotTo(resetCf)
+				end
 			end
 		end)
 	end

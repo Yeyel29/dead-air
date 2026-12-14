@@ -20,6 +20,7 @@ local RigService = require(script.Parent.RigService)
 export type TurbineState = {
 	Model: Model,
 	Prompt: ProximityPrompt,
+	Sector: number, -- 1 = Sector 1 HydroTurbine, 2 = Sector 2 RelayDish
 	Progress: number, -- 0..100
 	Checkpoint: number, -- 0, 25, 50, 75, 100
 	Completed: boolean,
@@ -43,6 +44,8 @@ local turbines: { [string]: TurbineState } = {}
 local relaysClamped: { [string]: boolean } = {}
 local totalRelays = 0
 local totalTurbines = 0
+local totalDishes = 0
+local airlock23Opened = false
 
 -- Family B: Breaker Handshake state
 local breakerModels: { [string]: Model } = {}
@@ -97,7 +100,17 @@ end
 local function getTurbinesCompleted(): number
 	local done = 0
 	for _, t in pairs(turbines) do
-		if t.Completed then
+		if t.Sector == 1 and t.Completed then
+			done += 1
+		end
+	end
+	return done
+end
+
+local function getDishesCompleted(): number
+	local done = 0
+	for _, t in pairs(turbines) do
+		if t.Sector == 2 and t.Completed then
 			done += 1
 		end
 	end
@@ -120,6 +133,9 @@ local function broadcastObjectiveSync(targetPlayer: Player?)
 		Type = "ObjectiveSync",
 		TurbinesDone = getTurbinesCompleted(),
 		TurbinesTotal = totalTurbines,
+		DishesDone = getDishesCompleted(),
+		DishesTotal = totalDishes,
+		Airlock23Open = airlock23Opened,
 		RelaysClamped = getRelaysClampedCount(),
 		RelaysTotal = totalRelays,
 		BreakerComplete = breakerCompleted,
@@ -186,6 +202,30 @@ local function unsealAirlock12()
 	broadcastObjectiveSync(nil)
 end
 
+local function unsealAirlock23()
+	if airlock23Opened then
+		return
+	end
+	airlock23Opened = true
+
+	for _, doorModel in ipairs(CollectionService:GetTagged("AirlockDoor_2_3")) do
+		if doorModel:IsA("Model") then
+			setModelStripColor(doorModel, Color3.fromRGB(80, 235, 165))
+			for _, part in ipairs(doorModel:GetDescendants()) do
+				if part:IsA("BasePart") and part.Name == "BlastDoorLeaf" then
+					part.CanCollide = false
+					TweenService:Create(part, TweenInfo.new(1.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						Position = part.Position + Vector3.new(0, 9.5, 0),
+					}):Play()
+				end
+			end
+		end
+	end
+
+	sendToast(nil, "RELAY DISHES ALIGNED — AIRLOCK 2-3 UNSEALED!", Color3.fromRGB(95, 240, 175))
+	broadcastObjectiveSync(nil)
+end
+
 local function applyGridArcFault(offender: Player?, originPos: Vector3, reason: string)
 	local remote = Remotes.GetEvent(Remotes.EventNames.TaskStateUpdated)
 	remote:FireAllClients({
@@ -248,7 +288,7 @@ local function endTurbineSession(turbine: TurbineState)
 end
 
 local function bindHydroTurbines()
-	local function setup(inst: Instance)
+	local function setup(inst: Instance, sectorNum: number)
 		if not inst:IsA("Model") or turbines[inst.Name] then
 			return
 		end
@@ -257,10 +297,15 @@ local function bindHydroTurbines()
 			return
 		end
 
-		totalTurbines += 1
+		if sectorNum == 1 then
+			totalTurbines += 1
+		else
+			totalDishes += 1
+		end
 		local state: TurbineState = {
 			Model = inst,
 			Prompt = prompt,
+			Sector = sectorNum,
 			Progress = 0,
 			Checkpoint = 0,
 			Completed = false,
@@ -315,9 +360,17 @@ local function bindHydroTurbines()
 	end
 
 	for _, inst in ipairs(CollectionService:GetTagged("HydroTurbine")) do
-		setup(inst)
+		setup(inst, 1)
 	end
-	CollectionService:GetInstanceAddedSignal("HydroTurbine"):Connect(setup)
+	CollectionService:GetInstanceAddedSignal("HydroTurbine"):Connect(function(inst)
+		setup(inst, 1)
+	end)
+	for _, inst in ipairs(CollectionService:GetTagged("RelayDish")) do
+		setup(inst, 2)
+	end
+	CollectionService:GetInstanceAddedSignal("RelayDish"):Connect(function(inst)
+		setup(inst, 2)
+	end)
 end
 
 local function bindSurgeRelays()
@@ -503,7 +556,8 @@ local function bindCollectibles()
 			if cassettePlaying then
 				return
 			end
-			local log = CassetteLogs.Get("Cassette_1")
+			local logId = tostring(inst:GetAttribute("CassetteId") or "Cassette_1")
+			local log = CassetteLogs.Get(logId)
 			if not log then
 				return
 			end
@@ -672,6 +726,9 @@ function TaskEngineService.Start()
 				setModelStripColor(t.Model, Color3.fromRGB(85, 235, 165))
 				endTurbineSession(t)
 				sendToast(nil, t.Model.Name .. " STABILIZED!", Color3.fromRGB(95, 240, 175))
+				if t.Sector == 2 and totalDishes > 0 and getDishesCompleted() >= totalDishes then
+					unsealAirlock23()
+				end
 				broadcastObjectiveSync(nil)
 			elseif shouldSyncClients then
 				Remotes.GetEvent(Remotes.EventNames.TaskStateUpdated):FireClient(player, {

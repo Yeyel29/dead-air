@@ -10,8 +10,32 @@ EntityTuning.LineEater = {
 	SoloAggressionMultiplier = 0.85,
 }
 
+EntityTuning.PaleStatic = {
+	PatrolSpeed = 7.5,
+	HuntSpeed = 11.2,
+	DetectionRadius = 38.0,
+	AttackRadius = 3.4,
+	UVFreezeRange = 46.0,
+	UVFreezeAngleDeg = 45.0,
+	AttackCooldown = 6.5,
+}
+
+EntityTuning.Cantor = {
+	PatrolSpeed = 7.0,
+	StalkSpeed = 9.5,
+	LungeRadius = 3.8,
+	WaveformDetectRange = 55.0,
+	AttackCooldown = 7.0,
+	MimicLines = {
+		"OVER HERE... CLAMP THE RELAY...",
+		"WAIT FOR ME... CORRIDOR C...",
+		"POWER NOW... I'M AT BREAKER B...",
+		"DON'T LEAVE ME IN THE DARK...",
+	},
+}
+
 EntityTuning.Health = {
-	BleedoutSeconds = 25.0,
+	BleedoutSeconds = 8.0, -- Dev testing value (restore to 25.0 for M4 release)
 	DownedCrawlMultiplier = 0.35,
 	LinemanReviveSeconds = 3.0,
 	SoloSelfDefibSeconds = 2.0,

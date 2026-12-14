@@ -12,11 +12,13 @@ local SensoryFilterController = require(Controllers.SensoryFilterController)
 local DiegeticTaskUI = require(Controllers.DiegeticTaskUI)
 local CalloutWheelController = require(Controllers.CalloutWheelController)
 local GhostCamController = require(Controllers.GhostCamController)
+local SwitchboardController = require(Controllers.SwitchboardController)
 
 Remotes.GetEvent(Remotes.EventNames.RigStateUpdated)
 SensoryFilterController.Start()
 DiegeticTaskUI.Start()
 CalloutWheelController.Start()
 GhostCamController.Start()
+SwitchboardController.Start()
 
 print(string.format("[Dead Air][Client] Bootstrapped | Assets: %d | M1 Complete (Sensory + TaskUI + CalloutWheel + GhostCam)", AssetManifest.Count()))
