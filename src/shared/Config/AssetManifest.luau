@@ -83,6 +83,20 @@ AssetManifest.Entries = {
 		Notes = "Rigged SkinnedMesh source also exported at assets/exports/sector2/entity_pale_static.fbx",
 	},
 
+	-- Milestone 3B Sector 3 Hero Props
+	Prop_S3_ServerBank = {
+		AssetId = 131734730609462,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/sector3/prop_s3_server_bank.glb",
+		PivotRule = "FloorCenter",
+	},
+	Prop_S3_AscentLever = {
+		AssetId = 91862177409892,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/sector3/prop_s3_ascent_lever.glb",
+		PivotRule = "WallBackCenter",
+	},
+
 	-- Milestone 2.1 Modular Industrial Kit (10 pieces, <= 250 tris each)
 	Kit_PipeStraight_16 = {
 		AssetId = 132290170891245,
