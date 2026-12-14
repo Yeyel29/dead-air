@@ -7,6 +7,7 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RigDefinitions = require(Shared.Config.RigDefinitions)
@@ -61,6 +62,69 @@ local function broadcastState(player: Player, state: PlayerRigState)
 	})
 end
 
+local function weldRigTemplateToBodyPart(character: Model, rigFolder: Folder, templateName: string, bodyPartName: string, offset: CFrame)
+	local templates = ServerStorage:FindFirstChild("DeadAirRigTemplates")
+	if not templates then
+		return
+	end
+	local tmpl = templates:FindFirstChild(templateName)
+	local bodyPart = character:FindFirstChild(bodyPartName)
+	if not tmpl or not tmpl:IsA("Model") or not bodyPart or not bodyPart:IsA("BasePart") then
+		return
+	end
+
+	local clone = tmpl:Clone()
+	clone.Name = templateName
+	local targetCf = bodyPart.CFrame * offset
+	local curCf, _ = clone:GetBoundingBox()
+	local delta = targetCf * curCf:Inverse()
+	clone:PivotTo(delta * clone:GetPivot())
+
+	for _, d in ipairs(clone:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = false
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+			d.Massless = true
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = bodyPart
+			weld.Part1 = d
+			weld.Parent = d
+		end
+	end
+	clone.Parent = rigFolder
+end
+
+local function updateEquippedRigModels(character: Model, state: PlayerRigState)
+	local effective = getEffectiveModule(state)
+	local existing = character:FindFirstChild("DeadAir_EquippedRigs")
+	if existing then
+		existing:Destroy()
+	end
+
+	local rigFolder = Instance.new("Folder")
+	rigFolder.Name = "DeadAir_EquippedRigs"
+	rigFolder.Parent = character
+
+	-- Mount role-specific UGC-safe Blender models cleanly onto R15 body parts
+	if effective == "Acoustic" then
+		weldRigTemplateToBodyPart(character, rigFolder, "Rig_AcousticHeadset", "Head", CFrame.new(0, 0.15, 0))
+	elseif effective == "Optic" then
+		weldRigTemplateToBodyPart(character, rigFolder, "Rig_OpticVisor", "Head", CFrame.new(0, 0.08, -0.15))
+	elseif effective == "Lineman" then
+		weldRigTemplateToBodyPart(character, rigFolder, "Rig_AegisHardhat", "Head", CFrame.new(0, 0.45, -0.08))
+		weldRigTemplateToBodyPart(character, rigFolder, "Rig_LinemanBackpack", "UpperTorso", CFrame.new(0, 0.05, 0.85))
+	elseif effective == "Switchboard" then
+		weldRigTemplateToBodyPart(character, rigFolder, "Rig_AcousticHeadset", "Head", CFrame.new(0, 0.15, 0))
+	end
+
+	-- Solo Hot-Swap & Switchboard players carry the Handheld Switchboard Pager on their waist
+	if state.ActiveRole == "HotSwap" or state.ActiveRole == "Switchboard" then
+		weldRigTemplateToBodyPart(character, rigFolder, "Rig_SwitchboardPager", "LowerTorso", CFrame.new(0.85, 0.05, 0.15) * CFrame.Angles(0, math.rad(90), 0))
+	end
+end
+
 local function applyCharacterRigVisuals(player: Player, state: PlayerRigState)
 	local character = player.Character
 	if not character then
@@ -73,6 +137,12 @@ local function applyCharacterRigVisuals(player: Player, state: PlayerRigState)
 	if humanoid then
 		local mult = if effective == "Lineman" then RigDefinitions.Roles.Lineman.WalkSpeedMultiplier else 1.0
 		humanoid.WalkSpeed = RigDefinitions.BaseWalkSpeed * mult
+	end
+
+	-- Equip visible 3D Split-Sense Rig models when role/module changes
+	if character:GetAttribute("EquippedRigKey") ~= (state.ActiveRole .. ":" .. effective) then
+		character:SetAttribute("EquippedRigKey", state.ActiveRole .. ":" .. effective)
+		updateEquippedRigModels(character, state)
 	end
 
 	local head = character:FindFirstChild("Head")

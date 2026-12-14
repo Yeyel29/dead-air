@@ -88,31 +88,31 @@ AssetManifest.Entries = {
 
 	-- Milestone 2.2 UGC-Safe Split-Sense Rigs (<= 4,000 tris, single 1024 PBR atlas)
 	Rig_AcousticHeadset = {
-		AssetId = 0,
+		AssetId = 102031086871452,
 		Category = "SplitSenseRig",
 		ExportFile = "assets/exports/rigs/rig_acoustic_headset.glb",
 		PivotRule = "R15Attachment",
 	},
 	Rig_OpticVisor = {
-		AssetId = 0,
+		AssetId = 77235642430901,
 		Category = "SplitSenseRig",
 		ExportFile = "assets/exports/rigs/rig_optic_visor.glb",
 		PivotRule = "R15Attachment",
 	},
 	Rig_LinemanBackpack = {
-		AssetId = 0,
+		AssetId = 84084146147762,
 		Category = "SplitSenseRig",
 		ExportFile = "assets/exports/rigs/rig_lineman_backpack.glb",
 		PivotRule = "R15Attachment",
 	},
 	Rig_AegisHardhat = {
-		AssetId = 0,
+		AssetId = 92997575942727,
 		Category = "SplitSenseRig",
 		ExportFile = "assets/exports/rigs/rig_aegis_hardhat.glb",
 		PivotRule = "R15Attachment",
 	},
 	Rig_SwitchboardPager = {
-		AssetId = 0,
+		AssetId = 74032642870458,
 		Category = "SplitSenseRig",
 		ExportFile = "assets/exports/rigs/rig_switchboard_pager.glb",
 		PivotRule = "R15Attachment",
