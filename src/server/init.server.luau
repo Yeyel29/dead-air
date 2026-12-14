@@ -9,8 +9,10 @@ local Remotes = require(Shared.Net.Remotes)
 
 local Services = script:WaitForChild("Services")
 local MatchDirectorService = require(Services.MatchDirectorService)
+local TaskEngineService = require(Services.TaskEngineService)
 
 Remotes.EnsureAll()
 MatchDirectorService.Start()
+TaskEngineService.Start()
 
-print(string.format("[Dead Air][Server] Bootstrapped | Assets registered: %d | M1.1 MatchDirector + RigService active", AssetManifest.Count()))
+print(string.format("[Dead Air][Server] Bootstrapped | Assets: %d | MatchDirector + RigService + TaskEngine active", AssetManifest.Count()))

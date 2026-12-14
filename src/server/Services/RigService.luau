@@ -131,6 +131,13 @@ function RigService.GetEffectiveModule(player: Player): string?
 	return getEffectiveModule(state)
 end
 
+function RigService.RefreshCharacterMovement(player: Player)
+	local state = states[player]
+	if state then
+		applyCharacterRigVisuals(player, state)
+	end
+end
+
 function RigService.AssignRole(player: Player, role: RigDefinitions.RigRole)
 	local existing = states[player]
 	local state: PlayerRigState = existing or {
