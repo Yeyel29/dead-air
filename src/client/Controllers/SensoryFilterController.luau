@@ -473,6 +473,102 @@ function SensoryFilterController.Start()
 
 	RunService.RenderStepped:Connect(refreshFromAttributes)
 	refreshFromAttributes()
+
+	-- 60 FPS Client-Side Articulated Motor6D Entity Animator (Pale Static + Entity-074 Disjointed/Cantor)
+	local function animateArticulatedModel(entity: Instance, prefix: string, now: number)
+		if not entity:IsA("Model") or not entity.PrimaryPart then
+			return
+		end
+		local root = entity.PrimaryPart
+		local aiState = tostring(entity:GetAttribute("AIState") or "Patrol")
+
+		local jTorso = root:FindFirstChild("Joint_" .. prefix .. "_Torso_Mesh") :: Motor6D?
+		local jHead = root:FindFirstChild("Joint_" .. prefix .. "_Head_Mesh") :: Motor6D?
+		local jEyes = root:FindFirstChild("Joint_" .. prefix .. "_Eyes_Mesh") :: Motor6D?
+		local jArmL = root:FindFirstChild("Joint_" .. prefix .. "_ArmL_Mesh") :: Motor6D?
+		local jArmR = root:FindFirstChild("Joint_" .. prefix .. "_ArmR_Mesh") :: Motor6D?
+		local jLegL = root:FindFirstChild("Joint_" .. prefix .. "_LegL_Mesh") :: Motor6D?
+		local jLegR = root:FindFirstChild("Joint_" .. prefix .. "_LegR_Mesh") :: Motor6D?
+
+		local tTorso = CFrame.identity
+		local tHead = CFrame.identity
+		local tArmL = CFrame.identity
+		local tArmR = CFrame.identity
+		local tLegL = CFrame.identity
+		local tLegR = CFrame.identity
+
+		if aiState == "Frozen" then
+			-- UVFreezeSnap: violent statue recoil shielding eyes from UV beam!
+			tTorso = CFrame.new(0, -0.22, 0.14) * CFrame.Angles(math.rad(-14), math.rad(12), math.rad(8))
+			tHead = CFrame.new(0, -0.14, 0.18) * CFrame.Angles(math.rad(-20), math.rad(-18), math.rad(34))
+			tArmL = CFrame.new(0.25, 0.75, -0.35) * CFrame.Angles(math.rad(-92), 0, math.rad(-22))
+			tArmR = CFrame.new(-0.20, 0.52, -0.22) * CFrame.Angles(math.rad(-68), 0, math.rad(32))
+			tLegL = CFrame.Angles(math.rad(-14), 0, 0)
+			tLegR = CFrame.Angles(math.rad(16), 0, 0)
+		elseif aiState == "DarkPhase" then
+			-- DarkPhase: crouched shadow-blink + rapid static head jitter
+			local jit = math.sin(now * 38) * math.rad(22)
+			local s = math.sin(now * 14)
+			tTorso = CFrame.new(0, -0.62, -0.18) * CFrame.Angles(math.rad(24), 0, jit * 0.25)
+			tHead = CFrame.new(0, -0.52, -0.32) * CFrame.Angles(math.rad(-14), jit * 0.6, jit)
+			tArmL = CFrame.new(0, -0.45, -0.35) * CFrame.Angles(math.rad(-42 + s * 16), 0, math.rad(18))
+			tArmR = CFrame.new(0, -0.45, -0.35) * CFrame.Angles(math.rad(-42 - s * 16), 0, math.rad(-18))
+			tLegL = CFrame.Angles(math.rad(s * 28), 0, 0)
+			tLegR = CFrame.Angles(math.rad(-s * 28), 0, 0)
+		elseif aiState == "Lunge" then
+			-- Lunge: explosive forward double-claw swipe
+			local w = math.sin(now * 16)
+			tTorso = CFrame.new(0, -0.15, -0.42) * CFrame.Angles(math.rad(22), math.rad(w * 12), 0)
+			tHead = CFrame.new(0, -0.10, -0.54) * CFrame.Angles(math.rad(-12), 0, math.rad(-16))
+			tArmL = CFrame.new(0, 0.35, -0.75) * CFrame.Angles(math.rad(-96 + w * 22), 0, math.rad(-14))
+			tArmR = CFrame.new(0, 0.35, -0.75) * CFrame.Angles(math.rad(-96 - w * 22), 0, math.rad(14))
+			tLegL = CFrame.Angles(math.rad(-26), 0, 0)
+			tLegR = CFrame.Angles(math.rad(28), 0, 0)
+		else
+			-- IdleStalk / Hunt / Patrol: eerie asymmetric gaunt stalk stride
+			local freq = if aiState == "Hunt" then 6.8 elseif aiState == "Cooldown" then 2.5 else 4.2
+			local amp = if aiState == "Hunt" then 1.25 else 0.85
+			local phase = now * freq
+			local s = math.sin(phase)
+			local c = math.cos(phase)
+			local bob = math.abs(c) * 0.14
+			tTorso = CFrame.new(0, bob - 0.06, 0) * CFrame.Angles(math.rad(8 + s * 3), math.rad(s * 6 * amp), math.rad(c * 3))
+			tHead = CFrame.new(0, bob - 0.04, 0) * CFrame.Angles(math.rad(-6 + c * 4), math.rad(-s * 8), math.rad(-20 + math.sin(now * 2.1) * 10))
+			tArmL = CFrame.new(0, bob * 0.6, 0) * CFrame.Angles(math.rad(-18 + s * 22 * amp), 0, math.rad(8))
+			tArmR = CFrame.new(0, bob * 0.6, 0) * CFrame.Angles(math.rad(-18 - s * 22 * amp), 0, math.rad(-8))
+			tLegL = CFrame.Angles(math.rad(-s * 24 * amp), 0, 0)
+			tLegR = CFrame.Angles(math.rad(s * 24 * amp), 0, 0)
+		end
+
+		if jTorso then jTorso.Transform = tTorso end
+		if jHead then jHead.Transform = tHead end
+		if jEyes then jEyes.Transform = tHead end
+		if jArmL then jArmL.Transform = tArmL end
+		if jArmR then jArmR.Transform = tArmR end
+		if jLegL then jLegL.Transform = tLegL end
+		if jLegR then jLegR.Transform = tLegR end
+	end
+
+	local lastAimSentAt = 0
+	RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		-- Keep server Optic UV aim cone synced to camera look direction while beam is active
+		if localPlayer:GetAttribute("IsOpticBeamActive") == true and localPlayer:GetAttribute("EffectiveModule") == "Optic" and (now - lastAimSentAt) >= 0.12 then
+			lastAimSentAt = now
+			local cam = workspace.CurrentCamera
+			if cam then
+				opticRemote:FireServer(true, cam.CFrame.LookVector)
+			end
+		end
+		local ps = CollectionService:GetTagged("PaleStaticEntity")[1]
+		if ps then
+			animateArticulatedModel(ps, "PS", now)
+		end
+		local cantor = CollectionService:GetTagged("CantorEntity")[1]
+		if cantor then
+			animateArticulatedModel(cantor, "DJ", now)
+		end
+	end)
 end
 
 return SensoryFilterController

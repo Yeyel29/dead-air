@@ -76,11 +76,25 @@ AssetManifest.Entries = {
 		PivotRule = "WallBackCenter",
 	},
 	Entity_PaleStatic = {
-		AssetId = 110658477287069,
+		AssetId = 133877141870830,
 		Category = "Entity",
-		ExportFile = "assets/exports/sector2/entity_pale_static.glb",
+		ExportFile = "assets/exports/sector2/entity_pale_static_v2.glb",
 		PivotRule = "FloorCenter",
-		Notes = "Rigged SkinnedMesh source also exported at assets/exports/sector2/entity_pale_static.fbx",
+		Notes = "Redesigned articulated Pale Static (1,548 tris, 1024 PBR, antennae + ribcage + static core + claws)",
+	},
+	Entity_LineEater = {
+		AssetId = 106360286796668,
+		Category = "Entity",
+		ExportFile = "assets/exports/props/entity_line_eater.glb",
+		PivotRule = "FloorCenter",
+		Notes = "Grid Parasite (2,228 tris, 1024 PBR, burst breaker jaws, hazard stripes, 6 clamp legs, cable coils)",
+	},
+	Entity_Disjointed = {
+		AssetId = 106772890643416,
+		Category = "Entity",
+		ExportFile = "assets/exports/sector2/entity_disjointed.glb",
+		PivotRule = "FloorCenter",
+		Notes = "Entity-074 The Disjointed / Cantor (1,712 tris, 1024 PBR, studded shoulders, split crimson jaw, tar ooze)",
 	},
 
 	-- Milestone 3B Sector 3 Hero Props

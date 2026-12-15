@@ -13,10 +13,13 @@ EntityTuning.LineEater = {
 EntityTuning.PaleStatic = {
 	PatrolSpeed = 7.5,
 	HuntSpeed = 11.2,
+	DarkPhaseSpeed = 19.5,
+	DarkPhaseSeconds = 1.35,
+	LungeSeconds = 0.68,
 	DetectionRadius = 38.0,
 	AttackRadius = 3.4,
-	UVFreezeRange = 46.0,
-	UVFreezeAngleDeg = 45.0,
+	UVFreezeRange = 48.0,
+	UVFreezeAngleDeg = 55.0,
 	AttackCooldown = 6.5,
 }
 

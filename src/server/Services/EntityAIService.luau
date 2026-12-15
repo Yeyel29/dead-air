@@ -8,8 +8,10 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AssetManifest = require(Shared.Config.AssetManifest)
 local EntityTuning = require(Shared.Config.EntityTuning)
 local Remotes = require(Shared.Net.Remotes)
 
@@ -24,9 +26,20 @@ local blackoutActive = false
 
 -- Sector 2 live entity instances & state
 local paleStaticModel: Model? = nil
-local paleStaticState = "Patrol" -- Patrol | Stalk | Frozen | Cooldown
+local paleStaticState = "Patrol" -- Patrol | Hunt | Frozen | DarkPhase | Lunge | Cooldown
 local paleStaticCooldownEndsAt = 0
+local paleStaticDarkPhaseEndsAt = 0
+local paleStaticDarkPhaseTarget: Vector3? = nil
+local paleStaticLungeEndsAt = 0
 local paleStaticWpIdx = 1
+
+type PaleStaticAnimRig = {
+	Animator: Animator,
+	Tracks: { [string]: AnimationTrack },
+	CurrentKey: string?,
+}
+local paleStaticAnim: PaleStaticAnimRig? = nil
+local paleStaticFreezeToken = 0
 
 local cantorModel: Model? = nil
 local cantorCooldownEndsAt = 0
@@ -48,15 +61,58 @@ local function spawnLineEaterArcVFX(originPos: Vector3)
 	folder.Name = "LineEater_EruptionVFX"
 	folder.Parent = workspace
 
+	-- Spawn the redesigned 3D PBR Line-Eater Grid Parasite lunging out of the tripped breaker!
+	local templates = ServerStorage:FindFirstChild("DeadAirEntityTemplates")
+	local leTemplate = templates and templates:FindFirstChild("Entity_LineEater")
+	local leModel: Model? = nil
+	if leTemplate and leTemplate:IsA("Model") then
+		local clone = leTemplate:Clone()
+		clone.Name = "LineEater_ParasiteInstance"
+		for _, d in ipairs(clone:GetDescendants()) do
+			if d:IsA("PackageLink") then
+				d:Destroy()
+			elseif d:IsA("BasePart") then
+				d.Anchored = true
+				d.CanCollide = false
+				d.CanQuery = false
+				if string.find(d.Name, "LE_Beacon", 1, true) then
+					d.Material = Enum.Material.Neon
+					d.Color = Color3.fromRGB(255, 190, 45)
+				end
+			end
+		end
+		local bcf, bsz = clone:GetBoundingBox()
+		local floorY = math.max(0.5, originPos.Y - 2.5)
+		local spawnCf = CFrame.new(originPos.X, floorY + bsz.Y * 0.5, originPos.Z - 2.2)
+		clone:PivotTo(spawnCf * bcf:Inverse() * clone:GetPivot())
+		clone.Parent = folder
+		leModel = clone
+
+		-- Thrash jaws & scuttle forward briefly during eruption!
+		task.spawn(function()
+			local headPart = clone:FindFirstChild("LE_Head_Mesh", true)
+			local headBase = if headPart and headPart:IsA("BasePart") then headPart.CFrame else nil
+			local startT = os.clock()
+			while clone.Parent and (os.clock() - startT) < EntityTuning.LineEater.ArcDurationSeconds do
+				local el = os.clock() - startT
+				if headPart and headPart:IsA("BasePart") and headBase then
+					headPart.CFrame = headBase * CFrame.Angles(math.sin(el * 26) * math.rad(14), math.cos(el * 19) * math.rad(10), 0)
+				end
+				task.wait(0.03)
+			end
+		end)
+	end
+
 	local core = Instance.new("Part")
 	core.Name = "ArcCore"
 	core.Anchored = true
 	core.CanCollide = false
 	core.Shape = Enum.PartType.Ball
-	core.Size = Vector3.new(2.4, 2.4, 2.4)
+	core.Size = Vector3.new(1.4, 1.4, 1.4)
 	core.Position = originPos
 	core.Material = Enum.Material.Neon
 	core.Color = Color3.fromRGB(115, 225, 255)
+	core.Transparency = if leModel then 0.45 else 0
 	core.Parent = folder
 
 	local flash = Instance.new("PointLight")
@@ -184,10 +240,17 @@ local function isEntityFrozenByOpticUV(entityModel: Model, entityPos: Vector3): 
 			continue
 		end
 		local toEntity = entityPos - head.Position
+		local flatTo = Vector3.new(toEntity.X, 0, toEntity.Z)
+		local headLook = Vector3.new(head.CFrame.LookVector.X, 0, head.CFrame.LookVector.Z)
+		local aimAttr = player:GetAttribute("OpticAimDir")
+		local camLook = if typeof(aimAttr) == "Vector3" then Vector3.new(aimAttr.X, 0, aimAttr.Z) else Vector3.zero
 		local dist = toEntity.Magnitude
-		if dist <= EntityTuning.PaleStatic.UVFreezeRange and dist > 0.1 then
-			local dot = head.CFrame.LookVector:Dot(toEntity.Unit)
-			if dot >= cosThreshold and hasLineOfSight(head.Position, entityPos, { char, entityModel }) then
+		if dist <= EntityTuning.PaleStatic.UVFreezeRange and dist > 0.1 and flatTo.Magnitude > 0.05 then
+			local unitTo = flatTo.Unit
+			local headDot = if headLook.Magnitude > 0.05 then headLook.Unit:Dot(unitTo) else -1
+			local camDot = if camLook.Magnitude > 0.05 then camLook.Unit:Dot(unitTo) else -1
+			local chestPos = entityPos + Vector3.new(0, 2.2, 0)
+			if math.max(headDot, camDot) >= cosThreshold and (hasLineOfSight(head.Position, chestPos, { char, entityModel }) or hasLineOfSight(head.Position, entityPos, { char, entityModel })) then
 				return true
 			end
 		end
@@ -241,6 +304,122 @@ local function moveEntityToward(model: Model, targetPos: Vector3, speed: number,
 	model:PivotTo(CFrame.lookAt(nextPos, nextPos + dir * 2))
 end
 
+local function ensurePaleStaticAnimator(model: Model): PaleStaticAnimRig?
+	if paleStaticAnim and paleStaticAnim.Animator.Parent and paleStaticAnim.Animator:IsDescendantOf(model) then
+		return paleStaticAnim
+	end
+
+	-- Find existing Animator inside the imported SkinnedMesh rig or attach AnimationController + Animator
+	local animator = model:FindFirstChildWhichIsA("Animator", true)
+	if not animator then
+		local animCtrl = model:FindFirstChildWhichIsA("AnimationController", true)
+		if not animCtrl then
+			animCtrl = Instance.new("AnimationController")
+			animCtrl.Name = "PaleStatic_AnimationController"
+			animCtrl.Parent = model
+		end
+		animator = Instance.new("Animator")
+		animator.Parent = animCtrl
+	end
+	if not animator then
+		return nil
+	end
+
+	local tracks: { [string]: AnimationTrack } = {}
+	local clipSpecs = {
+		{ Key = "IdleStalk", ManifestKey = "PaleStatic_IdleStalk", Looped = true, Priority = Enum.AnimationPriority.Movement },
+		{ Key = "UVFreezeSnap", ManifestKey = "PaleStatic_UVFreezeSnap", Looped = false, Priority = Enum.AnimationPriority.Action },
+		{ Key = "DarkPhase", ManifestKey = "PaleStatic_DarkPhase", Looped = true, Priority = Enum.AnimationPriority.Action },
+		{ Key = "Lunge", ManifestKey = "PaleStatic_Lunge", Looped = false, Priority = Enum.AnimationPriority.Action2 },
+	}
+	for _, spec in ipairs(clipSpecs) do
+		local uri = AssetManifest.GetAnimationUri(spec.ManifestKey)
+		if uri then
+			local anim = Instance.new("Animation")
+			anim.Name = spec.Key
+			anim.AnimationId = uri
+			local ok, track = pcall(function()
+				return (animator :: Animator):LoadAnimation(anim)
+			end)
+			if ok and track then
+				track.Looped = spec.Looped
+				track.Priority = spec.Priority
+				tracks[spec.Key] = track
+			end
+		end
+	end
+
+	paleStaticAnim = {
+		Animator = animator,
+		Tracks = tracks,
+		CurrentKey = nil,
+	}
+	return paleStaticAnim
+end
+
+local function setPaleStaticAnimation(model: Model, animKey: string, speed: number?)
+	local rig = ensurePaleStaticAnimator(model)
+	if not rig then
+		return
+	end
+	local track = rig.Tracks[animKey]
+	if not track then
+		return
+	end
+
+	if rig.CurrentKey == animKey and track.IsPlaying then
+		if speed ~= nil and animKey ~= "UVFreezeSnap" then
+			track:AdjustSpeed(speed)
+		end
+		return
+	end
+
+	for key, other in pairs(rig.Tracks) do
+		if key ~= animKey and other.IsPlaying then
+			other:Stop(0.12)
+		end
+	end
+
+	rig.CurrentKey = animKey
+	track:Play(0.1, 1, speed or 1)
+
+	-- UVFreezeSnap snaps rapidly into agonized recoil then locks rigidly in place while UV is held
+	if animKey == "UVFreezeSnap" then
+		paleStaticFreezeToken += 1
+		local myTok = paleStaticFreezeToken
+		task.delay(0.32, function()
+			if paleStaticFreezeToken == myTok and paleStaticState == "Frozen" and track.IsPlaying then
+				track:AdjustSpeed(0)
+			end
+		end)
+	end
+end
+
+local function setPaleStaticAppearance(model: Model, color: Color3, transparency: number)
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("MeshPart") then
+			if not string.find(d.Name, "PS_Eyes", 1, true) then
+				d.Color = color
+				local sa = d:FindFirstChildOfClass("SurfaceAppearance")
+				if sa then
+					sa.Color = color
+				end
+			end
+			d.Transparency = transparency
+		end
+	end
+end
+
+local function pickDarkPhaseFlankPos(currentPos: Vector3): Vector3
+	local angle = math.rad(math.random(0, 359))
+	local dist = math.random(10, 14)
+	return Vector3.new(
+		math.clamp(currentPos.X + math.cos(angle) * dist, 63, 97),
+		currentPos.Y,
+		math.clamp(currentPos.Z + math.sin(angle) * dist, 121, 159)
+	)
+end
+
 local function refreshSector2Entities()
 	if not paleStaticModel or not paleStaticModel.Parent then
 		for _, inst in ipairs(CollectionService:GetTagged("PaleStaticEntity")) do
@@ -275,7 +454,7 @@ function EntityAIService.Start()
 		local now = os.clock()
 		local soloMult = if #Players:GetPlayers() <= 1 then EntityTuning.LineEater.SoloAggressionMultiplier else 1.0
 
-		-- 1. The Pale Static (Light-Locked Stalker)
+		-- 1. The Pale Static (Light-Locked Stalker w/ IdleStalk, UVFreezeSnap, DarkPhase, Lunge)
 		if paleStaticModel and paleStaticModel.PrimaryPart then
 			local pos = paleStaticModel.PrimaryPart.Position
 			local frozen = isEntityFrozenByOpticUV(paleStaticModel, pos)
@@ -283,35 +462,56 @@ function EntityAIService.Start()
 			if frozen then
 				if paleStaticState ~= "Frozen" then
 					paleStaticState = "Frozen"
+					paleStaticDarkPhaseEndsAt = 0
 					paleStaticModel:SetAttribute("AIState", "Frozen")
-					for _, d in ipairs(paleStaticModel:GetDescendants()) do
-						if d:IsA("BasePart") then
-							d.Color = Color3.fromRGB(165, 115, 255)
-						end
-					end
+					setPaleStaticAppearance(paleStaticModel, Color3.fromRGB(165, 115, 255), 0)
+					setPaleStaticAnimation(paleStaticModel, "UVFreezeSnap", 1.1)
 				end
 			else
 				if paleStaticState == "Frozen" then
-					for _, d in ipairs(paleStaticModel:GetDescendants()) do
-						if d:IsA("BasePart") then
-							d.Color = Color3.fromRGB(220, 232, 238)
-						end
-					end
+					-- Breaking out of UV freeze triggers DarkPhase shadow-blink flank!
+					paleStaticState = "DarkPhase"
+					paleStaticDarkPhaseEndsAt = now + EntityTuning.PaleStatic.DarkPhaseSeconds
+					paleStaticDarkPhaseTarget = pickDarkPhaseFlankPos(pos)
+					setPaleStaticAppearance(paleStaticModel, Color3.fromRGB(140, 155, 170), 0.62)
+					setPaleStaticAnimation(paleStaticModel, "DarkPhase", 1.2)
 				end
-				if now < paleStaticCooldownEndsAt then
+
+				if now < paleStaticLungeEndsAt then
+					paleStaticState = "Lunge"
+				elseif now < paleStaticDarkPhaseEndsAt and paleStaticDarkPhaseTarget then
+					paleStaticState = "DarkPhase"
+					moveEntityToward(paleStaticModel, paleStaticDarkPhaseTarget, EntityTuning.PaleStatic.DarkPhaseSpeed * soloMult, dt)
+					if (Vector3.new(paleStaticDarkPhaseTarget.X, pos.Y, paleStaticDarkPhaseTarget.Z) - pos).Magnitude < 1.2 then
+						paleStaticDarkPhaseEndsAt = 0
+					end
+				elseif now < paleStaticCooldownEndsAt then
+					if paleStaticState == "DarkPhase" or paleStaticState == "Lunge" then
+						setPaleStaticAppearance(paleStaticModel, Color3.fromRGB(220, 232, 238), 0)
+					end
 					paleStaticState = "Cooldown"
+					setPaleStaticAnimation(paleStaticModel, "IdleStalk", 0.5)
 				else
+					if paleStaticState == "DarkPhase" or paleStaticState == "Lunge" then
+						setPaleStaticAppearance(paleStaticModel, Color3.fromRGB(220, 232, 238), 0)
+					end
 					local targetPlayer, targetPos = findNearestAlivePlayerInSector2(pos, EntityTuning.PaleStatic.DetectionRadius)
 					if targetPlayer and targetPos and targetPlayer.Character then
-						paleStaticState = "Hunt"
-						moveEntityToward(paleStaticModel, targetPos, EntityTuning.PaleStatic.HuntSpeed * soloMult, dt)
 						local flatDist = (Vector3.new(targetPos.X, pos.Y, targetPos.Z) - pos).Magnitude
 						if flatDist <= EntityTuning.PaleStatic.AttackRadius and hasLineOfSight(pos, targetPos, { paleStaticModel, targetPlayer.Character }) then
-							HealthAndGhostService.InflictLethalHit(targetPlayer, "THE PALE STATIC")
+							paleStaticState = "Lunge"
+							paleStaticLungeEndsAt = now + EntityTuning.PaleStatic.LungeSeconds
 							paleStaticCooldownEndsAt = now + EntityTuning.PaleStatic.AttackCooldown
+							setPaleStaticAnimation(paleStaticModel, "Lunge", 1.15)
+							HealthAndGhostService.InflictLethalHit(targetPlayer, "THE PALE STATIC")
+						else
+							paleStaticState = "Hunt"
+							setPaleStaticAnimation(paleStaticModel, "IdleStalk", 1.35)
+							moveEntityToward(paleStaticModel, targetPos, EntityTuning.PaleStatic.HuntSpeed * soloMult, dt)
 						end
 					else
 						paleStaticState = "Patrol"
+						setPaleStaticAnimation(paleStaticModel, "IdleStalk", 0.85)
 						local wp = SECTOR2_WAYPOINTS[paleStaticWpIdx]
 						moveEntityToward(paleStaticModel, wp, EntityTuning.PaleStatic.PatrolSpeed * soloMult, dt)
 						if (Vector3.new(wp.X, pos.Y, wp.Z) - pos).Magnitude < 1.5 then
@@ -339,19 +539,24 @@ function EntityAIService.Start()
 			if now >= cantorCooldownEndsAt then
 				local targetPlayer, targetPos = findNearestAlivePlayerInSector2(pos, 32)
 				if targetPlayer and targetPos and targetPlayer.Character then
+					cantorModel:SetAttribute("AIState", "Hunt")
 					moveEntityToward(cantorModel, targetPos, EntityTuning.Cantor.StalkSpeed * soloMult, dt)
 					local flatDist = (Vector3.new(targetPos.X, pos.Y, targetPos.Z) - pos).Magnitude
 					if flatDist <= EntityTuning.Cantor.LungeRadius and hasLineOfSight(pos, targetPos, { cantorModel, targetPlayer.Character }) then
+						cantorModel:SetAttribute("AIState", "Lunge")
 						HealthAndGhostService.InflictLethalHit(targetPlayer, "THE CANTOR")
 						cantorCooldownEndsAt = now + EntityTuning.Cantor.AttackCooldown
 					end
 				else
+					cantorModel:SetAttribute("AIState", "Patrol")
 					local wp = SECTOR2_WAYPOINTS[((cantorWpIdx + 1) % #SECTOR2_WAYPOINTS) + 1]
 					moveEntityToward(cantorModel, wp, EntityTuning.Cantor.PatrolSpeed * soloMult, dt)
 					if (Vector3.new(wp.X, pos.Y, wp.Z) - pos).Magnitude < 1.5 then
 						cantorWpIdx = (cantorWpIdx % #SECTOR2_WAYPOINTS) + 1
 					end
 				end
+			else
+				cantorModel:SetAttribute("AIState", "Cooldown")
 			end
 		end
 

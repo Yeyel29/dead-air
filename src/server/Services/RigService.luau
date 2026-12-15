@@ -423,7 +423,10 @@ function RigService.Start()
 	end)
 
 	local opticRemote = Remotes.GetEvent(Remotes.EventNames.OpticBeamToggled)
-	opticRemote.OnServerEvent:Connect(function(player: Player, enabled: any)
+	opticRemote.OnServerEvent:Connect(function(player: Player, enabled: any, aimDir: any)
+		if typeof(aimDir) == "Vector3" and aimDir.Magnitude > 0.05 then
+			player:SetAttribute("OpticAimDir", aimDir.Unit)
+		end
 		if typeof(enabled) == "boolean" then
 			RigService.SetOpticBeam(player, enabled)
 		end
