@@ -5,13 +5,17 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 local TeleportService = game:GetService("TeleportService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local SharedServices = ServerScriptService:WaitForChild("SharedServices")
 local CatalogDefinitions = require(Shared.Config.CatalogDefinitions)
 local Remotes = require(Shared.Net.Remotes)
+local MonetizationService = require(SharedServices.MonetizationService)
 
 Remotes.EnsureAll()
+MonetizationService.Start()
 
 local function launchPartyToRunPlace(party: { Player }, modifiers: { [string]: boolean }?)
 	if #party == 0 or CatalogDefinitions.Universe.RunPlaceId <= 0 then

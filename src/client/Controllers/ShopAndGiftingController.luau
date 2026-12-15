@@ -1,9 +1,10 @@
 --!strict
--- Client-side 1970s CRT Aegis Requisition Terminal & Lobby UGC Try-On Rack Controller (M5 Polished):
--- Press [B] or tap the bottom-right [B] SHOP dock button to browse the 48h rotating
--- Black-Box Telemetry cosmetic catalog, Gamepasses, and UGC accessories.
+-- Client-side 1970s CRT Aegis Requisition Terminal & Lobby UGC Try-On Rack Controller (M6.1):
+-- Press [B] or tap the bottom-right [B] SHOP dock button to buy, equip, or reset rotating
+-- Black-Box Telemetry cosmetics (RigSkin, CRTPalette, RadioChirp, RailCarDecor, Callsign) & Gamepasses.
 
 local CollectionService = game:GetService("CollectionService")
+local HttpService = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -26,9 +27,70 @@ local shopFrame: Frame
 local walletLabel: TextLabel?
 local statusBarLabel: TextLabel
 
+type CosmeticRowRef = {
+	Item: CatalogDefinitions.CatalogEntry,
+	Row: TextButton,
+	PriceLbl: TextLabel,
+	SubLbl: TextLabel,
+	Stroke: UIStroke?,
+}
+local cosmeticRows: { CosmeticRowRef } = {}
+
+local function getOwnedSet(): { [string]: boolean }
+	local set: { [string]: boolean } = {}
+	local raw = localPlayer:GetAttribute("OwnedCosmeticsJson")
+	if typeof(raw) == "string" and raw ~= "" then
+		local ok, decoded = pcall(function()
+			return HttpService:JSONDecode(raw)
+		end)
+		if ok and typeof(decoded) == "table" then
+			for _, k in ipairs(decoded) do
+				set[tostring(k)] = true
+			end
+		end
+	end
+	return set
+end
+
 local function setStatus(msg: string, color: Color3?)
 	statusBarLabel.Text = msg
 	statusBarLabel.TextColor3 = color or RetroTheme.Colors.TextMuted
+end
+
+local function refreshCosmeticStates()
+	local owned = getOwnedSet()
+	for _, ref in ipairs(cosmeticRows) do
+		local item = ref.Item
+		local isOwned = owned[item.Key] == true
+		local equippedKey = tostring(localPlayer:GetAttribute("Equipped_" .. item.Category) or "")
+		local isEquipped = isOwned and equippedKey == item.Key
+
+		if isEquipped then
+			ref.PriceLbl.Text = "[EQUIPPED]"
+			ref.PriceLbl.TextColor3 = RetroTheme.Colors.Success
+			ref.SubLbl.Text = string.upper(item.Category) .. " // ACTIVE (CLICK TO RESET DEFAULT)"
+			ref.Row.BackgroundColor3 = RetroTheme.Colors.SlotActive
+			if ref.Stroke then
+				ref.Stroke.Color = RetroTheme.Colors.Success
+			end
+		elseif isOwned then
+			ref.PriceLbl.Text = "[EQUIP]"
+			ref.PriceLbl.TextColor3 = RetroTheme.Colors.Teal
+			ref.SubLbl.Text = string.upper(item.Category) .. " // OWNED (CLICK TO EQUIP)"
+			ref.Row.BackgroundColor3 = RetroTheme.Colors.SlotBg
+			if ref.Stroke then
+				ref.Stroke.Color = RetroTheme.Colors.Teal
+			end
+		else
+			ref.PriceLbl.Text = string.format("%d TELEMETRY", item.TelemetryPrice or 0)
+			ref.PriceLbl.TextColor3 = RetroTheme.Colors.Amber
+			ref.SubLbl.Text = "CATEGORY: " .. string.upper(item.Category)
+			ref.Row.BackgroundColor3 = RetroTheme.Colors.SlotBg
+			if ref.Stroke then
+				ref.Stroke.Color = RetroTheme.Colors.SlotBorder
+			end
+		end
+	end
 end
 
 local function refreshWallet()
@@ -37,13 +99,14 @@ local function refreshWallet()
 		walletLabel.Text = string.format("TELEMETRY: %d", bal)
 		walletLabel.TextColor3 = RetroTheme.Colors.Success
 	end
+	refreshCosmeticStates()
 end
 
 local function setShopVisible(visible: boolean)
 	if visible then
 		RetroTheme.CloseOtherModals("Shop")
 		refreshWallet()
-		setStatus("SELECT AN ITEM TO REQUISITION (COSMETIC ONLY, ZERO P2W)", RetroTheme.Colors.TextMuted)
+		setStatus("CLICK TO BUY, EQUIP, OR RESET COSMETICS (ZERO P2W)", RetroTheme.Colors.TextMuted)
 	end
 	shopVisible = visible
 	RetroTheme.SetModalVisible(shopFrame, visible)
@@ -56,7 +119,7 @@ local function buildUI()
 	gui.ResetOnSpawn = false
 	gui.Parent = playerGui
 
-	-- Bottom-right unified dock slot 3: [B] SHOP (112 x 44 desktop, 104 x 44 stacked on compact phone)
+	-- Bottom-right unified dock slot 3: [B] SHOP
 	local shopBtn = Instance.new("TextButton")
 	shopBtn.Name = "ShopDockBtn"
 	shopBtn.AnchorPoint = Vector2.new(1, 1)
@@ -76,14 +139,14 @@ local function buildUI()
 	shopFrame.Name = "RequisitionTerminal"
 	shopFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 	shopFrame.Position = UDim2.fromScale(0.5, 0.5)
-	shopFrame.Size = UDim2.fromOffset(564, 420)
+	shopFrame.Size = UDim2.fromOffset(576, 434)
 	shopFrame.Visible = false
 	shopFrame.Parent = gui
 	RetroTheme.StylePanel(shopFrame, RetroTheme.Colors.Amber, 7)
 
 	_, walletLabel = RetroTheme.MakeHeaderBar(
 		shopFrame,
-		"AEGIS REQUISITION CRT // 48h ROTATION",
+		"AEGIS REQUISITION CRT // 48h ROTATION & LOADOUT",
 		RetroTheme.Colors.Amber,
 		"TELEMETRY: 0"
 	)
@@ -116,7 +179,13 @@ local function buildUI()
 	local actionRemote = Remotes.GetEvent(Remotes.EventNames.TaskActionRequested)
 	local nextRowOrder = 0
 
-	local function makeCatalogRow(nameText: string, subtitleText: string, priceText: string, variant: RetroTheme.ButtonVariant, onClick: () -> ())
+	local function makeCatalogRow(
+		nameText: string,
+		subtitleText: string,
+		priceText: string,
+		variant: RetroTheme.ButtonVariant,
+		onClick: () -> ()
+	): (TextButton, TextLabel, TextLabel)
 		nextRowOrder += 1
 		local row = Instance.new("TextButton")
 		row.LayoutOrder = nextRowOrder
@@ -127,7 +196,7 @@ local function buildUI()
 
 		local nameLbl = Instance.new("TextLabel")
 		nameLbl.Position = UDim2.fromOffset(12, 6)
-		nameLbl.Size = UDim2.new(0.68, -12, 0, 18)
+		nameLbl.Size = UDim2.new(0.66, -12, 0, 18)
 		nameLbl.BackgroundTransparency = 1
 		nameLbl.Font = RetroTheme.Font
 		nameLbl.TextSize = 13
@@ -138,7 +207,7 @@ local function buildUI()
 
 		local subLbl = Instance.new("TextLabel")
 		subLbl.Position = UDim2.fromOffset(12, 25)
-		subLbl.Size = UDim2.new(0.68, -12, 0, 16)
+		subLbl.Size = UDim2.new(0.66, -12, 0, 16)
 		subLbl.BackgroundTransparency = 1
 		subLbl.Font = RetroTheme.Font
 		subLbl.TextSize = 11
@@ -148,8 +217,8 @@ local function buildUI()
 		subLbl.Parent = row
 
 		local priceLbl = Instance.new("TextLabel")
-		priceLbl.Position = UDim2.new(0.68, 0, 0, 0)
-		priceLbl.Size = UDim2.new(0.32, -12, 1, 0)
+		priceLbl.Position = UDim2.new(0.66, 0, 0, 0)
+		priceLbl.Size = UDim2.new(0.34, -12, 1, 0)
 		priceLbl.BackgroundTransparency = 1
 		priceLbl.Font = RetroTheme.Font
 		priceLbl.TextSize = 13
@@ -159,17 +228,32 @@ local function buildUI()
 		priceLbl.Parent = row
 
 		row.MouseButton1Click:Connect(onClick)
+		return row, priceLbl, subLbl
 	end
 
-	-- 1. 48h Rotating Telemetry Cosmetics
+	-- 1. 48h Rotating Telemetry Cosmetics (Buy / Equip / Reset Default)
+	cosmeticRows = {}
 	for _, item in ipairs(CatalogDefinitions.GetActiveRotation()) do
 		local price = item.TelemetryPrice or 0
-		makeCatalogRow(
+		local row, priceLbl, subLbl = makeCatalogRow(
 			item.DisplayName,
 			"CATEGORY: " .. string.upper(item.Category),
 			string.format("%d TELEMETRY", price),
 			"default",
 			function()
+				local owned = getOwnedSet()
+				if owned[item.Key] then
+					SoundServiceController.Play2D("UIConfirmBeep", 0.75)
+					local curEq = tostring(localPlayer:GetAttribute("Equipped_" .. item.Category) or "")
+					if curEq == item.Key then
+						setStatus("RESETTING " .. string.upper(item.Category) .. " TO DEFAULT...", RetroTheme.Colors.Amber)
+					else
+						setStatus("EQUIPPING " .. string.upper(item.DisplayName) .. "...", RetroTheme.Colors.Success)
+					end
+					actionRemote:FireServer({ Action = "BuyTelemetryCosmetic", Key = item.Key })
+					return
+				end
+
 				local bal = tonumber(localPlayer:GetAttribute("BlackBoxTelemetry")) or 0
 				if bal < price then
 					setStatus(string.format("INSUFFICIENT TELEMETRY (NEED %d, HAVE %d)", price, bal), RetroTheme.Colors.Danger)
@@ -180,6 +264,13 @@ local function buildUI()
 				actionRemote:FireServer({ Action = "BuyTelemetryCosmetic", Key = item.Key })
 			end
 		)
+		table.insert(cosmeticRows, {
+			Item = item,
+			Row = row,
+			PriceLbl = priceLbl,
+			SubLbl = subLbl,
+			Stroke = row:FindFirstChildOfClass("UIStroke"),
+		})
 	end
 
 	-- 2. Robux Gamepasses (Non-P2W)
@@ -207,7 +298,7 @@ local function buildUI()
 	statusBarLabel.TextSize = 11
 	statusBarLabel.TextXAlignment = Enum.TextXAlignment.Left
 	statusBarLabel.TextColor3 = RetroTheme.Colors.TextMuted
-	statusBarLabel.Text = "SELECT AN ITEM TO REQUISITION (COSMETIC ONLY, ZERO P2W)"
+	statusBarLabel.Text = "CLICK TO BUY, EQUIP, OR RESET COSMETICS (ZERO P2W)"
 	statusBarLabel.Parent = shopFrame
 
 	local closeBtn = Instance.new("TextButton")
@@ -247,6 +338,10 @@ function ShopAndGiftingController.Start()
 	buildUI()
 	refreshWallet()
 	localPlayer:GetAttributeChangedSignal("BlackBoxTelemetry"):Connect(refreshWallet)
+	localPlayer:GetAttributeChangedSignal("OwnedCosmeticsJson"):Connect(refreshCosmeticStates)
+	for _, cat in ipairs(CatalogDefinitions.CosmeticCategories) do
+		localPlayer:GetAttributeChangedSignal("Equipped_" .. cat):Connect(refreshCosmeticStates)
+	end
 
 	local function bindUGC(inst: Instance)
 		local prompt = inst:FindFirstChildWhichIsA("ProximityPrompt", true)

@@ -4,6 +4,7 @@
 -- prompt binding, and ambient carrier audio with [M] mute toggle.
 
 local CollectionService = game:GetService("CollectionService")
+local HttpService = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -18,6 +19,7 @@ local Remotes = require(Shared.Net.Remotes)
 
 local localPlayer = Players.LocalPlayer
 local actionRemote = Remotes.GetEvent(Remotes.EventNames.TaskActionRequested)
+local taskStateRemote = Remotes.GetEvent(Remotes.EventNames.TaskStateUpdated)
 
 -- 1. Minimal Lobby Ambient Audio + Mute Toggle
 local ambientGroup = Instance.new("SoundGroup")
@@ -240,6 +242,24 @@ shopStatus.TextColor3 = TEXT_MUTED
 shopStatus.Text = "SELECT AN ITEM TO REQUISITION (COSMETIC ONLY, ZERO P2W)"
 shopStatus.Parent = shopFrame
 
+local cosmeticRows: { { Item: CatalogDefinitions.CatalogEntry, Row: TextButton, Stroke: UIStroke? } } = {}
+
+local function getOwnedSet(): { [string]: boolean }
+	local set: { [string]: boolean } = {}
+	local raw = localPlayer:GetAttribute("OwnedCosmeticsJson")
+	if typeof(raw) == "string" and raw ~= "" then
+		local ok, decoded = pcall(function()
+			return HttpService:JSONDecode(raw)
+		end)
+		if ok and typeof(decoded) == "table" then
+			for _, k in ipairs(decoded) do
+				set[tostring(k)] = true
+			end
+		end
+	end
+	return set
+end
+
 local order = 0
 for _, item in ipairs(CatalogDefinitions.GetActiveRotation()) do
 	order += 1
@@ -256,10 +276,15 @@ for _, item in ipairs(CatalogDefinitions.GetActiveRotation()) do
 	addChrome(row, BORDER, 4)
 	row.MouseButton1Click:Connect(function()
 		playClick()
-		shopStatus.Text = "DISPATCHING REQUISITION ORDER..."
+		shopStatus.Text = "DISPATCHING REQUISITION / EQUIP ORDER..."
 		shopStatus.TextColor3 = TEAL
 		actionRemote:FireServer({ Action = "BuyTelemetryCosmetic", Key = item.Key })
 	end)
+	table.insert(cosmeticRows, {
+		Item = item,
+		Row = row,
+		Stroke = row:FindFirstChildOfClass("UIStroke"),
+	})
 end
 
 for _, pass in pairs(CatalogDefinitions.Gamepasses) do
@@ -297,12 +322,113 @@ closeBtn.Text = "[B] / [ESC] CLOSE REQUISITION TERMINAL"
 closeBtn.Parent = shopFrame
 addChrome(closeBtn, DANGER, 4)
 
+-- Top-Center Lobby Toast Banner
+local toastFrame = Instance.new("Frame")
+toastFrame.AnchorPoint = Vector2.new(0.5, 0)
+toastFrame.Position = UDim2.new(0.5, 0, 0, 22)
+toastFrame.Size = UDim2.fromOffset(520, 36)
+toastFrame.BackgroundColor3 = CHASSIS_BG
+toastFrame.BackgroundTransparency = 0.06
+toastFrame.Visible = false
+toastFrame.Parent = gui
+addChrome(toastFrame, AMBER, 5)
+
+local toastLbl = Instance.new("TextLabel")
+toastLbl.Size = UDim2.fromScale(1, 1)
+toastLbl.BackgroundTransparency = 1
+toastLbl.Font = Enum.Font.Code
+toastLbl.TextSize = 13
+toastLbl.TextColor3 = AMBER
+toastLbl.Text = ""
+toastLbl.Parent = toastFrame
+
+local toastToken = 0
+local function showLobbyToast(msg: string, col: Color3?)
+	toastToken += 1
+	local tok = toastToken
+	toastLbl.Text = msg
+	toastLbl.TextColor3 = col or AMBER
+	toastFrame.Visible = true
+	shopStatus.Text = msg
+	shopStatus.TextColor3 = col or TEAL
+	task.delay(3.5, function()
+		if toastToken == tok then
+			toastFrame.Visible = false
+		end
+	end)
+end
+
+taskStateRemote.OnClientEvent:Connect(function(data: any)
+	if typeof(data) == "table" and data.Type == "Toast" then
+		showLobbyToast(tostring(data.Message or ""), data.Color)
+	end
+end)
+
+local function applyLobbyPalette()
+	local pal = CatalogDefinitions.GetCRTPalette(tostring(localPlayer:GetAttribute("Equipped_CRTPalette") or ""))
+	statusPanel.BackgroundColor3 = pal.ChassisBg
+	headerBar.BackgroundColor3 = pal.ChassisHeader
+	shopFrame.BackgroundColor3 = pal.ChassisBg
+	listHolder.BackgroundColor3 = pal.CRTScreenBg
+	toastFrame.BackgroundColor3 = pal.ChassisBg
+	local stStroke = statusPanel:FindFirstChildOfClass("UIStroke")
+	if stStroke then
+		stStroke.Color = pal.SlotBorder
+	end
+end
+
+local function refreshCosmeticsAndHeader()
+	local owned = getOwnedSet()
+	for _, ref in ipairs(cosmeticRows) do
+		local item = ref.Item
+		local isOwned = owned[item.Key] == true
+		local eqKey = tostring(localPlayer:GetAttribute("Equipped_" .. item.Category) or "")
+		local isEq = isOwned and eqKey == item.Key
+		if isEq then
+			ref.Row.Text = string.format("  [EQUIPPED]  %s (%s)", item.DisplayName, string.upper(item.Category))
+			ref.Row.BackgroundColor3 = Color3.fromRGB(46, 86, 74)
+			ref.Row.TextColor3 = SUCCESS
+			if ref.Stroke then
+				ref.Stroke.Color = SUCCESS
+			end
+		elseif isOwned then
+			ref.Row.Text = string.format("  [EQUIP]  %s (%s)", item.DisplayName, string.upper(item.Category))
+			ref.Row.BackgroundColor3 = SLOT_BG
+			ref.Row.TextColor3 = TEAL
+			if ref.Stroke then
+				ref.Stroke.Color = TEAL
+			end
+		else
+			ref.Row.Text = string.format("  [%d TELEMETRY]  %s (%s)", item.TelemetryPrice or 0, item.DisplayName, string.upper(item.Category))
+			ref.Row.BackgroundColor3 = SLOT_BG
+			ref.Row.TextColor3 = TEXT_MAIN
+			if ref.Stroke then
+				ref.Stroke.Color = BORDER
+			end
+		end
+	end
+
+	local callsignKey = tostring(localPlayer:GetAttribute("Equipped_Callsign") or "")
+	local title = CatalogDefinitions.CallsignTitles[callsignKey]
+	if title then
+		headerTitle.Text = "RELAY 9-B // " .. title
+	else
+		headerTitle.Text = "RELAY 9-B // SURFACE STAGING"
+	end
+	applyLobbyPalette()
+end
+
 local function refreshWallet()
 	local bal = tonumber(localPlayer:GetAttribute("BlackBoxTelemetry")) or 0
 	walletHudLbl.Text = string.format("BLACK-BOX TELEMETRY: %d", bal)
+	refreshCosmeticsAndHeader()
 end
 refreshWallet()
 localPlayer:GetAttributeChangedSignal("BlackBoxTelemetry"):Connect(refreshWallet)
+localPlayer:GetAttributeChangedSignal("OwnedCosmeticsJson"):Connect(refreshCosmeticsAndHeader)
+for _, cat in ipairs(CatalogDefinitions.CosmeticCategories) do
+	localPlayer:GetAttributeChangedSignal("Equipped_" .. cat):Connect(refreshCosmeticsAndHeader)
+end
 
 local function toggleShop()
 	playClick()

@@ -8,6 +8,9 @@
       }
     },
     "ServerScriptService": {
+      "SharedServices": {
+        "$path": "src/shared_server"
+      },
       "Server": {
         "$path": "src/server"
       }

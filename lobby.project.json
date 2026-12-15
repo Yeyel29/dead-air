@@ -8,6 +8,9 @@
       }
     },
     "ServerScriptService": {
+      "SharedServices": {
+        "$path": "src/shared_server"
+      },
       "LobbyServer": {
         "$path": "src/lobby_server"
       }

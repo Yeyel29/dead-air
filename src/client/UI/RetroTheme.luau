@@ -2,9 +2,13 @@
 -- Shared 1974 Aegis Relay Station 9-B Analog Industrial CRT UI Kit.
 -- Centralizes palette, typography, CRT scanlines, responsive scaling, tactile hover/click feedback, and modal pops.
 
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CatalogDefinitions = require(Shared.Config.CatalogDefinitions)
 local SoundServiceController = require(script.Parent.Parent.Controllers.SoundServiceController)
 
 local RetroTheme = {}
@@ -34,6 +38,68 @@ RetroTheme.Colors = {
 }
 
 RetroTheme.Font = Enum.Font.Code
+
+-- Live CRTPalette theme registry (M6.1): tracks panels, headers, CRT screens, and borders for instant re-tinting
+type ThemedEntry = {
+	Inst: Instance,
+	Role: "Panel" | "HeaderBar" | "CRTScreen" | "PanelStroke" | "CRTScreenStroke",
+}
+local themedElements: { ThemedEntry } = {}
+local paletteListeners: { (CatalogDefinitions.CRTPaletteStyle) -> () } = {}
+
+local function trackThemed(inst: Instance, role: "Panel" | "HeaderBar" | "CRTScreen" | "PanelStroke" | "CRTScreenStroke")
+	table.insert(themedElements, { Inst = inst, Role = role })
+end
+
+function RetroTheme.OnPaletteChanged(cb: (CatalogDefinitions.CRTPaletteStyle) -> ())
+	table.insert(paletteListeners, cb)
+end
+
+function RetroTheme.ApplyCRTPalette(paletteKey: string?)
+	local pal = CatalogDefinitions.GetCRTPalette(paletteKey)
+	RetroTheme.Colors.ChassisBg = pal.ChassisBg
+	RetroTheme.Colors.ChassisHeader = pal.ChassisHeader
+	RetroTheme.Colors.CRTScreenBg = pal.CRTScreenBg
+	RetroTheme.Colors.SlotBg = pal.SlotBg
+	RetroTheme.Colors.SlotBorder = pal.SlotBorder
+	RetroTheme.Colors.Teal = pal.Primary
+	RetroTheme.Colors.TextPrimary = pal.TextPrimary
+	RetroTheme.Colors.TextMuted = pal.TextMuted
+
+	for i = #themedElements, 1, -1 do
+		local entry = themedElements[i]
+		if not entry.Inst.Parent then
+			table.remove(themedElements, i)
+			continue
+		end
+		if entry.Role == "Panel" and entry.Inst:IsA("Frame") then
+			entry.Inst.BackgroundColor3 = pal.ChassisBg
+		elseif entry.Role == "HeaderBar" and entry.Inst:IsA("Frame") then
+			entry.Inst.BackgroundColor3 = pal.ChassisHeader
+		elseif entry.Role == "CRTScreen" and entry.Inst:IsA("Frame") then
+			entry.Inst.BackgroundColor3 = pal.CRTScreenBg
+		elseif entry.Role == "PanelStroke" and entry.Inst:IsA("UIStroke") then
+			entry.Inst.Color = pal.SlotBorder
+		elseif entry.Role == "CRTScreenStroke" and entry.Inst:IsA("UIStroke") then
+			entry.Inst.Color = pal.Primary
+		end
+	end
+
+	for _, cb in ipairs(paletteListeners) do
+		cb(pal)
+	end
+end
+
+do
+	local lp = Players.LocalPlayer
+	if lp then
+		local function syncPalette()
+			RetroTheme.ApplyCRTPalette(tostring(lp:GetAttribute("Equipped_CRTPalette") or ""))
+		end
+		lp:GetAttributeChangedSignal("Equipped_CRTPalette"):Connect(syncPalette)
+		task.defer(syncPalette)
+	end
+end
 
 function RetroTheme.MakeCorner(parent: Instance, radius: number): UICorner
 	local c = Instance.new("UICorner")
@@ -110,6 +176,7 @@ function RetroTheme.StylePanel(frame: Frame, accentColor: Color3?, radius: numbe
 	frame.BackgroundTransparency = 0.06
 	frame.BorderSizePixel = 0
 	RetroTheme.MakeCorner(frame, radius or 6)
+	trackThemed(frame, "Panel")
 
 	local grad = Instance.new("UIGradient")
 	grad.Rotation = 90
@@ -119,7 +186,11 @@ function RetroTheme.StylePanel(frame: Frame, accentColor: Color3?, radius: numbe
 	})
 	grad.Parent = frame
 
-	return RetroTheme.MakeStroke(frame, accentColor or RetroTheme.Colors.SlotBorder, 1.8)
+	local stroke = RetroTheme.MakeStroke(frame, accentColor or RetroTheme.Colors.SlotBorder, 1.8)
+	if not accentColor or accentColor == RetroTheme.Colors.SlotBorder then
+		trackThemed(stroke, "PanelStroke")
+	end
+	return stroke
 end
 
 -- Recessed CRT phosphor display well with subtle horizontal scanlines
@@ -129,7 +200,9 @@ function RetroTheme.StyleCRTScreen(frame: Frame, borderColor: Color3?)
 	frame.BorderSizePixel = 0
 	frame.ClipsDescendants = true
 	RetroTheme.MakeCorner(frame, 4)
-	RetroTheme.MakeStroke(frame, borderColor or RetroTheme.Colors.SlotBorder, 1.2, 0.15)
+	trackThemed(frame, "CRTScreen")
+	local stroke = RetroTheme.MakeStroke(frame, borderColor or RetroTheme.Colors.SlotBorder, 1.2, 0.15)
+	trackThemed(stroke, "CRTScreenStroke")
 
 	local scanOverlay = Instance.new("Frame")
 	scanOverlay.Name = "Scanlines"
@@ -166,6 +239,7 @@ function RetroTheme.MakeHeaderBar(
 	bar.BorderSizePixel = 0
 	bar.Parent = panel
 	RetroTheme.MakeCorner(bar, 5)
+	trackThemed(bar, "HeaderBar")
 
 	-- Square off bottom edge of header bar and add subtle divider rule
 	local rule = Instance.new("Frame")

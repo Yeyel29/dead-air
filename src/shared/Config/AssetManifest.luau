@@ -204,7 +204,102 @@ AssetManifest.Entries = {
 		ExportFile = "assets/exports/rigs/rig_switchboard_pager.glb",
 		PivotRule = "R15Attachment",
 	},
+
+	-- Milestone 6.1 Full Blender PBR Cosmetic Skins & Rail-Car Decor
+	Prop_Decor_TurbineBobble = {
+		AssetId = 103413444335744,
+		Category = "HeroProp",
+		ExportFile = "assets/exports/sector2/prop_decor_turbine_bobble.glb",
+		PivotRule = "FloorCenter",
+		Notes = "Mini Copper Hydro-Turbine Dashboard Bobblehead (1,232 tris, baked 1024 PBR)",
+	},
+	Rig_AcousticHeadset_WeatheredBrass = {
+		AssetId = 110699855247911,
+		Category = "SplitSenseRig",
+		ExportFile = "assets/exports/rigs/skins/rig_acoustic_headset_weathered_brass.glb",
+		PivotRule = "R15Attachment",
+	},
+	Rig_OpticVisor_WeatheredBrass = {
+		AssetId = 108418704942480,
+		Category = "SplitSenseRig",
+		ExportFile = "assets/exports/rigs/skins/rig_optic_visor_weathered_brass.glb",
+		PivotRule = "R15Attachment",
+	},
+	Rig_LinemanBackpack_WeatheredBrass = {
+		AssetId = 90152553446803,
+		Category = "SplitSenseRig",
+		ExportFile = "assets/exports/rigs/skins/rig_lineman_backpack_weathered_brass.glb",
+		PivotRule = "R15Attachment",
+	},
+	Rig_AegisHardhat_WeatheredBrass = {
+		AssetId = 103679443119786,
+		Category = "SplitSenseRig",
+		ExportFile = "assets/exports/rigs/skins/rig_aegis_hardhat_weathered_brass.glb",
+		PivotRule = "R15Attachment",
+	},
+	Rig_SwitchboardPager_WeatheredBrass = {
+		AssetId = 122838720402139,
+		Category = "SplitSenseRig",
+		ExportFile = "assets/exports/rigs/skins/rig_switchboard_pager_weathered_brass.glb",
+		PivotRule = "R15Attachment",
+	},
+	Rig_AcousticHeadset_SovietBakelite = {
+		AssetId = 138121553675252,
+		Category = "SplitSenseRig",
+		ExportFile = "assets/exports/rigs/skins/rig_acoustic_headset_soviet_bakelite.glb",
+		PivotRule = "R15Attachment",
+	},
+	Rig_OpticVisor_SovietBakelite = {
+		AssetId = 103615638199337,
+		Category = "SplitSenseRig",
+		ExportFile = "assets/exports/rigs/skins/rig_optic_visor_soviet_bakelite.glb",
+		PivotRule = "R15Attachment",
+	},
+	Rig_LinemanBackpack_SovietBakelite = {
+		AssetId = 107051293530272,
+		Category = "SplitSenseRig",
+		ExportFile = "assets/exports/rigs/skins/rig_lineman_backpack_soviet_bakelite.glb",
+		PivotRule = "R15Attachment",
+	},
+	Rig_AegisHardhat_SovietBakelite = {
+		AssetId = 120032096671829,
+		Category = "SplitSenseRig",
+		ExportFile = "assets/exports/rigs/skins/rig_aegis_hardhat_soviet_bakelite.glb",
+		PivotRule = "R15Attachment",
+	},
+	Rig_SwitchboardPager_SovietBakelite = {
+		AssetId = 110975980655256,
+		Category = "SplitSenseRig",
+		ExportFile = "assets/exports/rigs/skins/rig_switchboard_pager_soviet_bakelite.glb",
+		PivotRule = "R15Attachment",
+	},
 } :: { [string]: AssetEntry }
+
+-- Skeletal Animation Clip IDs (0 = unpublished fallback; populated in M6.2)
+AssetManifest.Animations = {
+	PaleStatic_IdleStalk = 0,
+	PaleStatic_UVFreezeSnap = 0,
+	PaleStatic_DarkPhase = 0,
+	PaleStatic_Lunge = 0,
+} :: { [string]: number }
+
+function AssetManifest.GetAnimationUri(key: string): string?
+	local id = AssetManifest.Animations[key]
+	if not id or id <= 0 then
+		return nil
+	end
+	return "rbxassetid://" .. tostring(id)
+end
+
+function AssetManifest.GetRigTemplateName(baseRigName: string, skinSuffix: string?): string
+	if skinSuffix and skinSuffix ~= "" then
+		local candidate = baseRigName .. "_" .. skinSuffix
+		if AssetManifest.Entries[candidate] then
+			return candidate
+		end
+	end
+	return baseRigName
+end
 
 function AssetManifest.Get(key: string): AssetEntry?
 	return AssetManifest.Entries[key]

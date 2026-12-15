@@ -2,18 +2,20 @@
 -- Dead Air Run Place Server Bootstrap (default.project.json / run.project.json)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 
 local AssetManifest = require(Shared.Config.AssetManifest)
 local Remotes = require(Shared.Net.Remotes)
 
+local SharedServices = ServerScriptService:WaitForChild("SharedServices")
 local Services = script:WaitForChild("Services")
 local MatchDirectorService = require(Services.MatchDirectorService)
 local TaskEngineService = require(Services.TaskEngineService)
 local HealthAndGhostService = require(Services.HealthAndGhostService)
 local EntityAIService = require(Services.EntityAIService)
 local ServerCoreService = require(Services.ServerCoreService)
-local MonetizationService = require(Services.MonetizationService)
+local MonetizationService = require(SharedServices.MonetizationService)
 
 Remotes.EnsureAll()
 MatchDirectorService.Start()

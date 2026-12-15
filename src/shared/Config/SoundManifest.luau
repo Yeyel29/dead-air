@@ -125,6 +125,26 @@ SoundManifest.Entries = {
 		RollOffMax = 60,
 		PlaybackSpeed = 1.1,
 	},
+	-- Cosmetic Radio Chirp: Geiger Click (ProSoundEffects: Radio Bandwave 4)
+	Chirp_GeigerClick = {
+		SoundId = 9118014318,
+		Group = "VoiceRadio",
+		Volume = 0.48,
+		Looped = false,
+		RollOffMin = 8,
+		RollOffMax = 60,
+		PlaybackSpeed = 1.65,
+	},
+	-- Cosmetic Radio Chirp: Morse Pulse (ProSoundEffects: Graphics Beeps Rapid Monotone Beeps 2)
+	Chirp_MorsePulse = {
+		SoundId = 9114651908,
+		Group = "VoiceRadio",
+		Volume = 0.44,
+		Looped = false,
+		RollOffMin = 8,
+		RollOffMax = 60,
+		PlaybackSpeed = 1.2,
+	},
 	-- CRT terminal keypress beep (ProSoundEffects: Cordless Phone Rapid Dialing 2)
 	CRTKeyClack = {
 		SoundId = 9113941308,

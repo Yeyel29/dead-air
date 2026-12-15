@@ -442,6 +442,7 @@ function HealthAndGhostService.Start()
 			Short = entry.Short,
 			Color = entry.Color,
 			Position = pos,
+			ChirpKey = tostring(player:GetAttribute("Equipped_RadioChirp") or ""),
 		})
 	end)
 

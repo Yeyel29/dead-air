@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CatalogDefinitions = require(Shared.Config.CatalogDefinitions)
 local EntityTuning = require(Shared.Config.EntityTuning)
 local Remotes = require(Shared.Net.Remotes)
 
@@ -190,7 +191,9 @@ function CalloutWheelController.Start()
 		if typeof(payload) ~= "table" then
 			return
 		end
-		SoundServiceController.Play2D("RadioChirp")
+		local chirpKey = tostring(payload.ChirpKey or "")
+		local soundCue = CatalogDefinitions.RadioChirps[chirpKey] or "RadioChirp"
+		SoundServiceController.Play2D(soundCue)
 
 		local pos = payload.Position
 		local sender = tostring(payload.Sender or "CREW")

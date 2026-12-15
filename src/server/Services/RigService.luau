@@ -10,6 +10,8 @@ local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AssetManifest = require(Shared.Config.AssetManifest)
+local CatalogDefinitions = require(Shared.Config.CatalogDefinitions)
 local RigDefinitions = require(Shared.Config.RigDefinitions)
 local Remotes = require(Shared.Net.Remotes)
 
@@ -62,14 +64,30 @@ local function broadcastState(player: Player, state: PlayerRigState)
 	})
 end
 
-local function weldRigTemplateToBodyPart(character: Model, rigFolder: Folder, templateName: string, bodyPartName: string, offset: CFrame)
+local function resolveRigTemplate(templates: Instance, baseTemplateName: string, skinKey: string): Model?
+	local suffix = CatalogDefinitions.RigSkinSuffixes[skinKey]
+	if suffix then
+		local skinnedName = AssetManifest.GetRigTemplateName(baseTemplateName, suffix)
+		local skinned = templates:FindFirstChild(skinnedName)
+		if skinned and skinned:IsA("Model") then
+			return skinned
+		end
+	end
+	local base = templates:FindFirstChild(baseTemplateName)
+	if base and base:IsA("Model") then
+		return base
+	end
+	return nil
+end
+
+local function weldRigTemplateToBodyPart(character: Model, rigFolder: Folder, templateName: string, bodyPartName: string, offset: CFrame, skinKey: string)
 	local templates = ServerStorage:FindFirstChild("DeadAirRigTemplates")
 	if not templates then
 		return
 	end
-	local tmpl = templates:FindFirstChild(templateName)
+	local tmpl = resolveRigTemplate(templates, templateName, skinKey)
 	local bodyPart = character:FindFirstChild(bodyPartName)
-	if not tmpl or not tmpl:IsA("Model") or not bodyPart or not bodyPart:IsA("BasePart") then
+	if not tmpl or not bodyPart or not bodyPart:IsA("BasePart") then
 		return
 	end
 
@@ -96,8 +114,9 @@ local function weldRigTemplateToBodyPart(character: Model, rigFolder: Folder, te
 	clone.Parent = rigFolder
 end
 
-local function updateEquippedRigModels(character: Model, state: PlayerRigState)
+local function updateEquippedRigModels(player: Player, character: Model, state: PlayerRigState)
 	local effective = getEffectiveModule(state)
+	local skinKey = tostring(player:GetAttribute("Equipped_RigSkin") or "")
 	local existing = character:FindFirstChild("DeadAir_EquippedRigs")
 	if existing then
 		existing:Destroy()
@@ -107,22 +126,83 @@ local function updateEquippedRigModels(character: Model, state: PlayerRigState)
 	rigFolder.Name = "DeadAir_EquippedRigs"
 	rigFolder.Parent = character
 
-	-- Mount role-specific UGC-safe Blender models cleanly onto R15 body parts
+	-- Mount role-specific UGC-safe Blender models cleanly onto R15 body parts (applying equipped PBR RigSkin)
 	if effective == "Acoustic" then
-		weldRigTemplateToBodyPart(character, rigFolder, "Rig_AcousticHeadset", "Head", CFrame.new(0, 0.15, 0))
+		weldRigTemplateToBodyPart(character, rigFolder, "Rig_AcousticHeadset", "Head", CFrame.new(0, 0.15, 0), skinKey)
 	elseif effective == "Optic" then
-		weldRigTemplateToBodyPart(character, rigFolder, "Rig_OpticVisor", "Head", CFrame.new(0, 0.08, -0.15))
+		weldRigTemplateToBodyPart(character, rigFolder, "Rig_OpticVisor", "Head", CFrame.new(0, 0.08, -0.15), skinKey)
 	elseif effective == "Lineman" then
-		weldRigTemplateToBodyPart(character, rigFolder, "Rig_AegisHardhat", "Head", CFrame.new(0, 0.45, -0.08))
-		weldRigTemplateToBodyPart(character, rigFolder, "Rig_LinemanBackpack", "UpperTorso", CFrame.new(0, 0.05, 0.85))
+		weldRigTemplateToBodyPart(character, rigFolder, "Rig_AegisHardhat", "Head", CFrame.new(0, 0.45, -0.08), skinKey)
+		weldRigTemplateToBodyPart(character, rigFolder, "Rig_LinemanBackpack", "UpperTorso", CFrame.new(0, 0.05, 0.85), skinKey)
 	elseif effective == "Switchboard" then
-		weldRigTemplateToBodyPart(character, rigFolder, "Rig_AcousticHeadset", "Head", CFrame.new(0, 0.15, 0))
+		weldRigTemplateToBodyPart(character, rigFolder, "Rig_AcousticHeadset", "Head", CFrame.new(0, 0.15, 0), skinKey)
 	end
 
 	-- Solo Hot-Swap & Switchboard players carry the Handheld Switchboard Pager on their waist
 	if state.ActiveRole == "HotSwap" or state.ActiveRole == "Switchboard" then
-		weldRigTemplateToBodyPart(character, rigFolder, "Rig_SwitchboardPager", "LowerTorso", CFrame.new(0.85, 0.05, 0.15) * CFrame.Angles(0, math.rad(90), 0))
+		weldRigTemplateToBodyPart(character, rigFolder, "Rig_SwitchboardPager", "LowerTorso", CFrame.new(0.85, 0.05, 0.15) * CFrame.Angles(0, math.rad(90), 0), skinKey)
 	end
+end
+
+local activeBobbleHead: BasePart? = nil
+local activeBobbleBaseCf: CFrame? = nil
+
+local function refreshRailCarDashboardDecor()
+	local anyEquipped = false
+	for _, p in ipairs(Players:GetPlayers()) do
+		if tostring(p:GetAttribute("Equipped_RailCarDecor") or "") == "Decor_TurbineBobble" then
+			anyEquipped = true
+			break
+		end
+	end
+
+	local railConsole = CollectionService:GetTagged("RailCarConsole")[1]
+	if not railConsole then
+		return
+	end
+	local existing = railConsole:FindFirstChild("DeadAir_RailCarDecor")
+	if not anyEquipped then
+		if existing then
+			existing:Destroy()
+		end
+		activeBobbleHead = nil
+		activeBobbleBaseCf = nil
+		return
+	end
+	if existing then
+		return
+	end
+
+	local decorFolder = ServerStorage:FindFirstChild("DeadAirDecorTemplates")
+	local tmpl = decorFolder and decorFolder:FindFirstChild("Prop_Decor_TurbineBobble")
+	if not tmpl or not tmpl:IsA("Model") then
+		return
+	end
+
+	local anchorPart: BasePart? = if railConsole:IsA("Model") then railConsole.PrimaryPart else (if railConsole:IsA("BasePart") then railConsole else nil)
+	if not anchorPart then
+		return
+	end
+
+	local clone = tmpl:Clone()
+	clone.Name = "DeadAir_RailCarDecor"
+	local bboxCf, bboxSize = clone:GetBoundingBox()
+	-- Place neatly on top-right corner of the Rail-Car dashboard console
+	local dashCf = anchorPart.CFrame * CFrame.new(1.35, anchorPart.Size.Y * 0.5 + bboxSize.Y * 0.5 - 0.05, -0.35)
+	clone:PivotTo(dashCf * bboxCf:Inverse() * clone:GetPivot())
+
+	for _, d in ipairs(clone:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanQuery = false
+			if d.Name == "Bobble_Head" or string.find(d.Name, "Head") then
+				activeBobbleHead = d
+				activeBobbleBaseCf = d.CFrame
+			end
+		end
+	end
+	clone.Parent = railConsole
 end
 
 local function applyCharacterRigVisuals(player: Player, state: PlayerRigState)
@@ -139,10 +219,12 @@ local function applyCharacterRigVisuals(player: Player, state: PlayerRigState)
 		humanoid.WalkSpeed = RigDefinitions.BaseWalkSpeed * mult
 	end
 
-	-- Equip visible 3D Split-Sense Rig models when role/module changes
-	if character:GetAttribute("EquippedRigKey") ~= (state.ActiveRole .. ":" .. effective) then
-		character:SetAttribute("EquippedRigKey", state.ActiveRole .. ":" .. effective)
-		updateEquippedRigModels(character, state)
+	-- Equip visible 3D Split-Sense Rig models when role/module or PBR RigSkin changes
+	local skinKey = tostring(player:GetAttribute("Equipped_RigSkin") or "")
+	local desiredRigKey = state.ActiveRole .. ":" .. effective .. ":" .. skinKey
+	if character:GetAttribute("EquippedRigKey") ~= desiredRigKey then
+		character:SetAttribute("EquippedRigKey", desiredRigKey)
+		updateEquippedRigModels(player, character, state)
 	end
 
 	local head = character:FindFirstChild("Head")
@@ -347,7 +429,18 @@ function RigService.Start()
 		end
 	end)
 
+	local function bindPlayerCosmeticSignals(player: Player)
+		player:GetAttributeChangedSignal("Equipped_RigSkin"):Connect(function()
+			local state = states[player]
+			if state then
+				applyCharacterRigVisuals(player, state)
+			end
+		end)
+		player:GetAttributeChangedSignal("Equipped_RailCarDecor"):Connect(refreshRailCarDashboardDecor)
+	end
+
 	Players.PlayerAdded:Connect(function(player: Player)
+		bindPlayerCosmeticSignals(player)
 		player.CharacterAdded:Connect(function()
 			task.defer(function()
 				local state = states[player]
@@ -357,10 +450,18 @@ function RigService.Start()
 				end
 			end)
 		end)
+		task.defer(refreshRailCarDashboardDecor)
 	end)
+
+	for _, existingPlayer in ipairs(Players:GetPlayers()) do
+		bindPlayerCosmeticSignals(existingPlayer)
+	end
+	CollectionService:GetInstanceAddedSignal("RailCarConsole"):Connect(refreshRailCarDashboardDecor)
+	task.defer(refreshRailCarDashboardDecor)
 
 	Players.PlayerRemoving:Connect(function(player: Player)
 		states[player] = nil
+		task.defer(refreshRailCarDashboardDecor)
 	end)
 
 	-- Server-authoritative Optic heat/cooldown loop + periodic Acoustic sonar pings
@@ -402,6 +503,13 @@ function RigService.Start()
 		if sonarAccumulator >= RigDefinitions.Acoustic.SonarPulseInterval then
 			sonarAccumulator = 0
 			emitSectorSonarPulses()
+		end
+
+		-- Gentle mechanical bobble on equipped Mini Copper Turbine Bobblehead
+		if activeBobbleHead and activeBobbleHead.Parent and activeBobbleBaseCf then
+			local pitch = math.sin(now * 3.8) * math.rad(5.5)
+			local roll = math.cos(now * 2.7) * math.rad(4.2)
+			activeBobbleHead.CFrame = activeBobbleBaseCf * CFrame.Angles(pitch, 0, roll)
 		end
 	end)
 end

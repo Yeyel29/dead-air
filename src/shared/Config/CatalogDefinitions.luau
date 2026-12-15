@@ -180,6 +180,102 @@ CatalogDefinitions.RotatingPool = {
 	{ Id = 0, Key = "Title_ChiefEngineer", DisplayName = "Callsign: CHIEF ENGINEER", Kind = "TelemetryCosmetic", TelemetryPrice = 300, Category = "Callsign", Description = "Surface lobby radio callsign badge." },
 } :: { CatalogEntry }
 
+-- Cosmetic visual/audio lookup tables (M6.1)
+export type CRTPaletteStyle = {
+	Key: string,
+	DisplayName: string,
+	ChassisBg: Color3,
+	ChassisHeader: Color3,
+	CRTScreenBg: Color3,
+	SlotBg: Color3,
+	SlotBorder: Color3,
+	Accent: Color3,
+	Primary: Color3,
+	TextPrimary: Color3,
+	TextMuted: Color3,
+}
+
+CatalogDefinitions.CosmeticCategories = {
+	"RigSkin",
+	"CRTPalette",
+	"RadioChirp",
+	"RailCarDecor",
+	"Callsign",
+} :: { string }
+
+CatalogDefinitions.RigSkinSuffixes = {
+	Skin_WeatheredBrass = "WeatheredBrass",
+	Skin_SovietBakelite = "SovietBakelite",
+} :: { [string]: string }
+
+CatalogDefinitions.CRTPalettes = {
+	Default = {
+		Key = "Default",
+		DisplayName = "Classic P31 Green",
+		ChassisBg = Color3.fromRGB(11, 17, 16),
+		ChassisHeader = Color3.fromRGB(16, 26, 24),
+		CRTScreenBg = Color3.fromRGB(6, 13, 11),
+		SlotBg = Color3.fromRGB(19, 30, 28),
+		SlotBorder = Color3.fromRGB(58, 102, 92),
+		Accent = Color3.fromRGB(242, 176, 62),
+		Primary = Color3.fromRGB(108, 224, 196),
+		TextPrimary = Color3.fromRGB(224, 242, 235),
+		TextMuted = Color3.fromRGB(148, 182, 172),
+	},
+	CRT_1979Amber = {
+		Key = "CRT_1979Amber",
+		DisplayName = "1979 Amber CRT Phosphor",
+		ChassisBg = Color3.fromRGB(22, 16, 10),
+		ChassisHeader = Color3.fromRGB(34, 24, 13),
+		CRTScreenBg = Color3.fromRGB(16, 11, 5),
+		SlotBg = Color3.fromRGB(38, 27, 15),
+		SlotBorder = Color3.fromRGB(178, 124, 42),
+		Accent = Color3.fromRGB(255, 196, 76),
+		Primary = Color3.fromRGB(248, 178, 58),
+		TextPrimary = Color3.fromRGB(255, 234, 192),
+		TextMuted = Color3.fromRGB(196, 156, 98),
+	},
+	CRT_IceBlue = {
+		Key = "CRT_IceBlue",
+		DisplayName = "Ice-Blue Oscilloscope",
+		ChassisBg = Color3.fromRGB(10, 16, 24),
+		ChassisHeader = Color3.fromRGB(15, 25, 38),
+		CRTScreenBg = Color3.fromRGB(6, 11, 19),
+		SlotBg = Color3.fromRGB(19, 31, 46),
+		SlotBorder = Color3.fromRGB(72, 148, 204),
+		Accent = Color3.fromRGB(124, 218, 255),
+		Primary = Color3.fromRGB(116, 212, 255),
+		TextPrimary = Color3.fromRGB(222, 242, 255),
+		TextMuted = Color3.fromRGB(142, 182, 212),
+	},
+} :: { [string]: CRTPaletteStyle }
+
+CatalogDefinitions.RadioChirps = {
+	Default = "RadioChirp",
+	Chirp_GeigerClick = "Chirp_GeigerClick",
+	Chirp_MorsePulse = "Chirp_MorsePulse",
+} :: { [string]: string }
+
+CatalogDefinitions.CallsignTitles = {
+	Title_ChiefEngineer = "CHIEF ENGINEER",
+} :: { [string]: string }
+
+function CatalogDefinitions.FindCosmeticByKey(key: string): CatalogEntry?
+	for _, entry in ipairs(CatalogDefinitions.RotatingPool) do
+		if entry.Key == key then
+			return entry
+		end
+	end
+	return nil
+end
+
+function CatalogDefinitions.GetCRTPalette(key: string?): CRTPaletteStyle
+	if key and CatalogDefinitions.CRTPalettes[key] then
+		return CatalogDefinitions.CRTPalettes[key]
+	end
+	return CatalogDefinitions.CRTPalettes.Default
+end
+
 -- Deterministic 48-hour UTC epoch rotation returning 6 active shop slots across all servers
 function CatalogDefinitions.GetActiveRotation(utcSeconds: number?): { CatalogEntry }
 	local now = utcSeconds or os.time()
