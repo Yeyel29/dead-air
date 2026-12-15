@@ -451,12 +451,16 @@ closeBtn.MouseButton1Click:Connect(function()
 end)
 muteBtn.MouseButton1Click:Connect(toggleMute)
 
--- Bind Lobby UGC Try-On Rack prompts
+-- Bind Lobby UGC Try-On Rack prompts (Live 3D avatar preview + PromptPurchase when published)
 local function bindUGC(inst: Instance)
 	local prompt = inst:FindFirstChildWhichIsA("ProximityPrompt", true)
 	if prompt then
 		prompt.Triggered:Connect(function()
 			playClick()
+			local rigTemplate = tostring(inst:GetAttribute("RigTemplateName") or "")
+			if rigTemplate ~= "" then
+				actionRemote:FireServer({ Action = "LobbyTryOnUGC", RigTemplate = rigTemplate })
+			end
 			local key = tostring(inst:GetAttribute("UGCKey") or "")
 			local entry = CatalogDefinitions.UGCAccessories[key]
 			if entry and entry.Id > 0 then
@@ -469,6 +473,22 @@ for _, inst in ipairs(CollectionService:GetTagged("UGCTryOnProp")) do
 	bindUGC(inst)
 end
 CollectionService:GetInstanceAddedSignal("UGCTryOnProp"):Connect(bindUGC)
+
+-- Bind physical West-Wing Requisition CRT Terminal prompt to open the [B] Shop modal
+local function bindReqTerminal(inst: Instance)
+	local prompt = inst:FindFirstChildWhichIsA("ProximityPrompt", true)
+	if prompt then
+		prompt.Triggered:Connect(function()
+			if not shopFrame.Visible then
+				toggleShop()
+			end
+		end)
+	end
+end
+for _, inst in ipairs(CollectionService:GetTagged("LobbyRequisitionCRT")) do
+	bindReqTerminal(inst)
+end
+CollectionService:GetInstanceAddedSignal("LobbyRequisitionCRT"):Connect(bindReqTerminal)
 
 UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 	if gameProcessed then
