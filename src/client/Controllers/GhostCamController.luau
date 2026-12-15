@@ -6,6 +6,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -13,6 +14,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CatalogDefinitions = require(Shared.Config.CatalogDefinitions)
 local EntityTuning = require(Shared.Config.EntityTuning)
 local Remotes = require(Shared.Net.Remotes)
 
@@ -54,6 +56,17 @@ local pingBanner: TextLabel
 local alertFrame: Frame
 local alertBanner: TextLabel
 
+-- 2P-4P Crew Status Strip (hidden in Solo so zero clutter)
+local crewPanel: Frame
+local crewListHolder: Frame
+type CrewStateInfo = {
+	UserId: number,
+	PlayerName: string,
+	Status: string,
+	BleedoutEndsAt: number,
+}
+local crewStates: { [number]: CrewStateInfo } = {}
+
 local function collectCameras()
 	ghostCameras = {}
 	for _, inst in ipairs(CollectionService:GetTagged("SectorCCTV")) do
@@ -73,6 +86,11 @@ local function applyGhostCamera()
 	end
 	if myStatus ~= "SignalGhost" then
 		cam.CameraType = Enum.CameraType.Custom
+		local char = localPlayer.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hum then
+			cam.CameraSubject = hum
+		end
 		return
 	end
 	if #ghostCameras == 0 then
@@ -102,7 +120,6 @@ local function buildUI()
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
 	gui.Parent = playerGui
-	RetroTheme.AttachResponsiveScale(gui)
 
 	local existingCC = Lighting:FindFirstChild("DeadAir_DownedCC")
 	if existingCC and existingCC:IsA("ColorCorrectionEffect") then
@@ -301,6 +318,121 @@ local function buildUI()
 	alertBanner.TextColor3 = RetroTheme.Colors.Danger
 	alertBanner.Text = ""
 	alertBanner.Parent = alertFrame
+
+	-- 5. Top-Right 2P-4P Crew Status Strip (Role, Alive/Downed/Ghost, Gift Surge Revive 35 R$)
+	crewPanel = Instance.new("Frame")
+	crewPanel.Name = "CrewStatusStrip"
+	crewPanel.AnchorPoint = Vector2.new(1, 0)
+	crewPanel.Position = UDim2.new(1, -18, 0, 62)
+	crewPanel.Size = UDim2.fromOffset(252, 168)
+	crewPanel.Visible = false
+	crewPanel.Parent = gui
+	RetroTheme.StylePanel(crewPanel, RetroTheme.Colors.SlotBorder, 6)
+
+	RetroTheme.MakeHeaderBar(crewPanel, "CREW TELEMETRY", RetroTheme.Colors.Teal, "CO-OP")
+
+	crewListHolder = Instance.new("Frame")
+	crewListHolder.Position = UDim2.fromOffset(8, 38)
+	crewListHolder.Size = UDim2.new(1, -16, 1, -44)
+	crewListHolder.BackgroundTransparency = 1
+	crewListHolder.Parent = crewPanel
+
+	local crewLayout = Instance.new("UIListLayout")
+	crewLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	crewLayout.Padding = UDim.new(0, 6)
+	crewLayout.Parent = crewListHolder
+
+	RetroTheme.AttachResponsiveScale(gui, function(compact: boolean)
+		if compact then
+			crewPanel.Position = UDim2.new(1, -12, 0, 58)
+			crewPanel.Size = UDim2.fromOffset(212, crewPanel.Size.Y.Offset)
+		else
+			crewPanel.Position = UDim2.new(1, -18, 0, 62)
+			crewPanel.Size = UDim2.fromOffset(252, crewPanel.Size.Y.Offset)
+		end
+	end)
+end
+
+local function refreshCrewStatusStrip()
+	local players = Players:GetPlayers()
+	if #players <= 1 then
+		crewPanel.Visible = false
+		return
+	end
+	crewPanel.Visible = true
+	for _, child in ipairs(crewListHolder:GetChildren()) do
+		if child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+
+	local isEscape = workspace:GetAttribute("RunPhase") == "Escape"
+	local actionRemote = Remotes.GetEvent(Remotes.EventNames.TaskActionRequested)
+	local totalH = 44
+
+	for idx, p in ipairs(players) do
+		local info = crewStates[p.UserId]
+		local status = tostring(p:GetAttribute("PlayerStatus") or (if info then info.Status else "Alive"))
+		local role = string.upper(tostring(p:GetAttribute("ActiveRole") or "CREW"))
+		local revivesUsed = tonumber(p:GetAttribute("RevivesUsedThisRun")) or 0
+		local canGift = (p ~= localPlayer) and (status == "Downed" or status == "SignalGhost") and (not isEscape) and (revivesUsed < 1)
+
+		local cardH = if canGift then 78 else 30
+		totalH += cardH + 6
+
+		local card = Instance.new("Frame")
+		card.LayoutOrder = idx
+		card.Size = UDim2.new(1, 0, 0, cardH)
+		card.BackgroundColor3 = RetroTheme.Colors.SlotBg
+		card.BorderSizePixel = 0
+		card.Parent = crewListHolder
+		RetroTheme.MakeCorner(card, 4)
+		RetroTheme.MakeStroke(card, if status == "Alive" then RetroTheme.Colors.SlotBorder else RetroTheme.Colors.Danger, 1.2)
+
+		local nameLbl = Instance.new("TextLabel")
+		nameLbl.Position = UDim2.fromOffset(8, 5)
+		nameLbl.Size = UDim2.new(0.62, -8, 0, 20)
+		nameLbl.BackgroundTransparency = 1
+		nameLbl.Font = RetroTheme.Font
+		nameLbl.TextSize = 11
+		nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+		nameLbl.TextColor3 = RetroTheme.Colors.TextPrimary
+		nameLbl.Text = string.format("%s [%s]", string.sub(p.Name, 1, 10), string.sub(role, 1, 5))
+		nameLbl.Parent = card
+
+		local pill = Instance.new("TextLabel")
+		pill.Position = UDim2.new(0.62, 0, 0, 5)
+		pill.Size = UDim2.new(0.38, -8, 0, 20)
+		pill.BackgroundTransparency = 1
+		pill.Font = RetroTheme.Font
+		pill.TextSize = 11
+		pill.TextXAlignment = Enum.TextXAlignment.Right
+		pill.TextColor3 = if status == "Alive" then RetroTheme.Colors.Success elseif status == "Downed" then RetroTheme.Colors.Amber else RetroTheme.Colors.Danger
+		pill.Text = if status == "SignalGhost" then "GHOST" else string.upper(status)
+		pill.Parent = card
+
+		if canGift then
+			local giftBtn = Instance.new("TextButton")
+			giftBtn.Position = UDim2.fromOffset(6, 28)
+			giftBtn.Size = UDim2.new(1, -12, 0, 44)
+			giftBtn.TextSize = 11
+			giftBtn.Text = "GIFT REVIVE (35 R$)"
+			giftBtn.Parent = card
+			RetroTheme.StyleButton(giftBtn, "accent", false)
+			giftBtn.MouseButton1Click:Connect(function()
+				actionRemote:FireServer({ Action = "SetGiftTarget", TargetUserId = p.UserId })
+				local prod = CatalogDefinitions.DevProducts.GiftSurgeRevive
+				if prod and prod.Id > 0 then
+					MarketplaceService:PromptProductPurchase(localPlayer, prod.Id)
+				else
+					alertBanner.Text = "STUDIO TEST MODE: GIFT REVIVE TARGET SET FOR " .. string.upper(p.Name)
+					alertFrame.Visible = true
+				end
+			end)
+		end
+	end
+
+	crewPanel.Size = UDim2.fromOffset(crewPanel.Size.X.Offset, totalH)
 end
 
 local pingToken = 0
@@ -314,10 +446,25 @@ function GhostCamController.Start()
 
 	buildUI()
 	collectCameras()
+	Players.PlayerAdded:Connect(function() task.delay(0.3, refreshCrewStatusStrip) end)
+	Players.PlayerRemoving:Connect(function(p) crewStates[p.UserId] = nil; refreshCrewStatusStrip() end)
+	refreshCrewStatusStrip()
 
 	local statusRemote = Remotes.GetEvent(Remotes.EventNames.PlayerStatusUpdated)
 	statusRemote.OnClientEvent:Connect(function(data: any)
-		if typeof(data) ~= "table" or data.UserId ~= localPlayer.UserId then
+		if typeof(data) ~= "table" then
+			return
+		end
+		if typeof(data.UserId) == "number" then
+			crewStates[data.UserId] = {
+				UserId = data.UserId,
+				PlayerName = tostring(data.PlayerName or "CREW"),
+				Status = tostring(data.Status or "Alive"),
+				BleedoutEndsAt = os.clock() + (tonumber(data.BleedoutRemaining) or 0),
+			}
+			refreshCrewStatusStrip()
+		end
+		if data.UserId ~= localPlayer.UserId then
 			return
 		end
 		local prevStatus = myStatus

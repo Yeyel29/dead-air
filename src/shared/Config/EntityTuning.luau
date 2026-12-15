@@ -38,7 +38,7 @@ EntityTuning.Cantor = {
 }
 
 EntityTuning.Health = {
-	BleedoutSeconds = 8.0, -- Dev testing value (restore to 25.0 for M4 release)
+	BleedoutSeconds = 25.0,
 	DownedCrawlMultiplier = 0.35,
 	LinemanReviveSeconds = 3.0,
 	SoloSelfDefibSeconds = 2.0,

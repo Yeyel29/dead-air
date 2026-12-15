@@ -48,6 +48,11 @@ local cantorLastSpeechAt = 0
 
 local sonarTick = 0
 local waveformTick = 0
+local onLineEaterEruptionCb: (() -> ())? = nil
+
+function EntityAIService.SetOnLineEaterEruptionCallback(cb: () -> ())
+	onLineEaterEruptionCb = cb
+end
 
 local SECTOR2_WAYPOINTS = {
 	Vector3.new(80 - 12, 3.8, 128),
@@ -201,6 +206,9 @@ local function triggerSectorBlackout(sectorName: string)
 end
 
 function EntityAIService.TriggerLineEaterEruption(originPos: Vector3)
+	if onLineEaterEruptionCb then
+		onLineEaterEruptionCb()
+	end
 	spawnLineEaterArcVFX(originPos)
 	local sectorName = if originPos.Z > 94 then "Sector2_RelayArray" else "Sector1_HydroIntake"
 	triggerSectorBlackout(sectorName)

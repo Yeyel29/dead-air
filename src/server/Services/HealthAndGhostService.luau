@@ -24,6 +24,7 @@ type HealthRecord = {
 	BleedoutEndsAt: number,
 	InvulnEndsAt: number,
 	SelfDefibUsed: boolean,
+	LastAirlockResetZone: string?,
 	LastGhostPingAt: number,
 	LastCalloutAt: number,
 	SavedHipHeight: number?,
@@ -33,6 +34,11 @@ local HealthAndGhostService = {}
 
 local records: { [Player]: HealthRecord } = {}
 local started = false
+local onPlayerDeathCallback: (() -> ())? = nil
+
+function HealthAndGhostService.SetOnPlayerDeathCallback(cb: () -> ())
+	onPlayerDeathCallback = cb
+end
 
 local function getOrCreateRecord(player: Player): HealthRecord
 	local rec = records[player]
@@ -199,6 +205,7 @@ function HealthAndGhostService.RevivePlayer(player: Player, healthFrac: number?,
 	rec.InvulnEndsAt = os.clock() + EntityTuning.Health.ReviveInvulnSeconds
 	if resetSelfDefib then
 		rec.SelfDefibUsed = false
+		rec.LastAirlockResetZone = nil
 	end
 
 	clearDownedFX(player)
@@ -225,6 +232,9 @@ local function enterSignalGhost(player: Player)
 	end
 	rec.Status = "SignalGhost"
 	rec.BleedoutEndsAt = 0
+	if onPlayerDeathCallback then
+		onPlayerDeathCallback()
+	end
 	clearDownedFX(player)
 
 	-- Drop physical rig on the floor so Co-op teams never soft-lock
@@ -350,6 +360,16 @@ local function bindAirlockReviveZone()
 			local player = if char then Players:GetPlayerFromCharacter(char) else nil
 			if not player or getOrCreateRecord(player).Status ~= "Alive" then
 				return
+			end
+			-- Recharge Solo 1/sector Emergency Surge Self-Defib once per airlock zone transition
+			local rec = getOrCreateRecord(player)
+			if rec.LastAirlockResetZone ~= inst.Name then
+				rec.LastAirlockResetZone = inst.Name
+				if rec.SelfDefibUsed then
+					rec.SelfDefibUsed = false
+					syncPlayerStatus(player, rec)
+					sendToast(player, "NEW SECTOR AIRLOCK — EMERGENCY SELF-DEFIB RECHARGED!", Color3.fromRGB(95, 240, 185))
+				end
 			end
 			HealthAndGhostService.ResurrectAllGhostsAt(inst.CFrame)
 		end)

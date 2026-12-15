@@ -134,7 +134,7 @@ local function refreshObjectiveChecklist()
 		objRows[4].Text = string.format("[%s] Proceed to Airlock 2-3", if dishDone >= dishTotal then ">" else " ")
 		objRows[4].TextColor3 = if dishDone >= dishTotal then RetroTheme.Colors.Amber else RetroTheme.Colors.TextMuted
 	else
-		local bankDone, bankTotal = countTaggedCompleted("ServerBank")
+		local bankDone, bankTotal = countTaggedCompleted("CorruptedServerBank")
 		if bankTotal == 0 then
 			bankTotal = 3
 		end
@@ -142,14 +142,15 @@ local function refreshObjectiveChecklist()
 		if objSectorBadge then
 			objSectorBadge.Text = "S-03"
 		end
+		local isEscape = workspace:GetAttribute("RunPhase") == "Escape"
 		objRows[1].Text = string.format("[%s] Override Server Banks (%d/%d)", if bankDone >= bankTotal then "X" else " ", bankDone, bankTotal)
 		objRows[1].TextColor3 = if bankDone >= bankTotal then RetroTheme.Colors.Success else RetroTheme.Colors.TextPrimary
 
-		objRows[2].Text = string.format("[%s] Pull Elevator Ascent Lever", if bankDone >= bankTotal then ">" else " ")
-		objRows[2].TextColor3 = if bankDone >= bankTotal then RetroTheme.Colors.Amber else RetroTheme.Colors.TextPrimary
+		objRows[2].Text = string.format("[%s] Sever Main Trunk Breaker", if isEscape then "X" elseif bankDone >= bankTotal then ">" else " ")
+		objRows[2].TextColor3 = if isEscape then RetroTheme.Colors.Success elseif bankDone >= bankTotal then RetroTheme.Colors.Amber else RetroTheme.Colors.TextMuted
 
-		objRows[3].Text = "[ ] Escape Lockdown to Surface"
-		objRows[3].TextColor3 = RetroTheme.Colors.TextMuted
+		objRows[3].Text = string.format("[%s] Pull Freight Ascent Lever", if isEscape then ">" else " ")
+		objRows[3].TextColor3 = if isEscape then RetroTheme.Colors.Danger else RetroTheme.Colors.TextMuted
 
 		objRows[4].Text = string.format("[%s] Telemetry Reels Logged (%d)", if reelsDone > 0 then "X" else " ", reelsDone)
 		objRows[4].TextColor3 = RetroTheme.Colors.TextMuted

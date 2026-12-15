@@ -25,7 +25,11 @@ EntityAIService.Start()
 ServerCoreService.Start()
 MonetizationService.Start()
 
--- Wire Run Completion Telemetry Awards & Capped Emergency Surge Revive guardrails
+-- Wire Run Completion Telemetry Awards, S/A/B/C Grading Counters & Capped Emergency Surge Revive guardrails
+HealthAndGhostService.SetOnPlayerDeathCallback(ServerCoreService.RecordDeath)
+EntityAIService.SetOnLineEaterEruptionCallback(ServerCoreService.RecordSurge)
+TaskEngineService.SetOnReelCollectedCallback(ServerCoreService.RecordReel)
+
 ServerCoreService.SetOnRunCompleted(function(players, telemetryEarned, _grade)
 	for _, p in ipairs(players) do
 		MonetizationService.AwardTelemetry(p, telemetryEarned)

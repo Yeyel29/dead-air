@@ -54,6 +54,11 @@ local STAGE_COMMANDS = {
 local STAGE_DURATION = 7.5
 local TYPO_PENALTY = 0.5
 
+local function isPlayerAlive(player: Player): boolean
+	local status = player:GetAttribute("PlayerStatus")
+	return status == nil or status == "Alive"
+end
+
 local function setLockMovement(player: Player, locked: boolean)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -233,7 +238,7 @@ local function bindServerBanks()
 		prompt.HoldDuration = 0.25
 
 		prompt.Triggered:Connect(function(player: Player)
-			if state.Completed or state.OccupiedBy ~= nil then
+			if state.Completed or state.OccupiedBy ~= nil or not isPlayerAlive(player) then
 				return
 			end
 			for _, other in pairs(banks) do
@@ -261,7 +266,7 @@ local function bindMainTrunkAndElevator()
 			return
 		end
 		prompt.Triggered:Connect(function(player: Player)
-			if lockdownActive then
+			if lockdownActive or not isPlayerAlive(player) then
 				return
 			end
 			if getBanksPurged() < totalBanks then
@@ -282,7 +287,7 @@ local function bindMainTrunkAndElevator()
 			return
 		end
 		prompt.Triggered:Connect(function(player: Player)
-			if runEscaped then
+			if runEscaped or not isPlayerAlive(player) then
 				return
 			end
 			if not lockdownActive then
@@ -365,6 +370,7 @@ function ServerCoreService.Start()
 				if b.TypedProgress >= #b.TargetCommand then
 					if b.Stage >= 3 then
 						b.Completed = true
+						b.Model:SetAttribute("Completed", true)
 						b.Prompt.Enabled = false
 						setStripColor(b.Model, Color3.fromRGB(85, 240, 175))
 						closeBankSession(b)
@@ -418,11 +424,16 @@ function ServerCoreService.Start()
 	RunService.Heartbeat:Connect(function()
 		local now = os.clock()
 		for _, b in pairs(banks) do
-			if b.OccupiedBy and not b.Completed and now >= b.StageEndsAt then
+			if b.OccupiedBy and not b.Completed then
 				local p = b.OccupiedBy
-				sendToast(p, "CRT OVERRIDE TIMED OUT — STAGE RESET!", Color3.fromRGB(255, 95, 70))
-				b.TypedProgress = 0
-				closeBankSession(b)
+				if not isPlayerAlive(p) then
+					b.TypedProgress = 0
+					closeBankSession(b)
+				elseif now >= b.StageEndsAt then
+					sendToast(p, "CRT OVERRIDE TIMED OUT — STAGE RESET!", Color3.fromRGB(255, 95, 70))
+					b.TypedProgress = 0
+					closeBankSession(b)
+				end
 			end
 		end
 	end)

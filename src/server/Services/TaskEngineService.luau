@@ -62,11 +62,17 @@ local airlockOpened = false
 local cassettePlaying = false
 
 local onGridFaultCallback: ((position: Vector3, offender: Player?, reason: string) -> ())? = nil
+local onReelCollectedCallback: (() -> ())? = nil
 
 local TURBINE_GAIN_PER_SEC = 100 / 8.5 -- ~8.5s total safe-band time
 local TURBINE_DECAY_PER_SEC = 6.5
 local COOP_HANDSHAKE_WINDOW = 2.5
 local SOLO_CAPACITOR_WINDOW = 3.8 -- Tuned for 44-stud wall-to-wall sprint across Turbine Hall
+
+local function isPlayerAlive(player: Player): boolean
+	local status = player:GetAttribute("PlayerStatus")
+	return status == nil or status == "Alive"
+end
 
 local function setPlayerMovementLocked(player: Player, locked: boolean)
 	local char = player.Character
@@ -315,7 +321,7 @@ local function bindHydroTurbines()
 			BallPos = 0,
 			BallVel = 0,
 			TargetCenter = 0,
-			TargetHalfWidth = 0.22,
+			TargetHalfWidth = 0.25,
 			InputDir = 0,
 			PhaseClock = math.random() * 10,
 			LastNoiseAt = 0,
@@ -324,7 +330,7 @@ local function bindHydroTurbines()
 
 		prompt.HoldDuration = 0.25
 		prompt.Triggered:Connect(function(player: Player)
-			if state.Completed or state.OccupiedBy ~= nil then
+			if state.Completed or state.OccupiedBy ~= nil or not isPlayerAlive(player) then
 				return
 			end
 			if player:GetAttribute("IsSwitching") == true then
@@ -393,7 +399,7 @@ local function bindSurgeRelays()
 		prompt.ActionText = "Clamp Surge Relay (2.0s)"
 
 		prompt.Triggered:Connect(function(player: Player)
-			if relaysClamped[inst.Name] then
+			if relaysClamped[inst.Name] or not isPlayerAlive(player) then
 				return
 			end
 			if player:GetAttribute("IsSwitching") == true then
@@ -432,7 +438,7 @@ local function bindBreakers()
 		breakerModels[inst.Name] = inst
 
 		prompt.Triggered:Connect(function(player: Player)
-			if breakerCompleted then
+			if breakerCompleted or not isPlayerAlive(player) then
 				return
 			end
 			if getTurbinesCompleted() < totalTurbines then
@@ -531,6 +537,9 @@ local function bindCollectibles()
 			inst:SetAttribute("Collected", true)
 			reelsCollected += 1
 			telemetryBonusPoints += 250
+			if onReelCollectedCallback then
+				onReelCollectedCallback()
+			end
 			prompt.Enabled = false
 			for _, d in ipairs(inst:GetDescendants()) do
 				if d:IsA("BasePart") then
@@ -588,6 +597,10 @@ end
 
 function TaskEngineService.SetOnGridFaultCallback(cb: (position: Vector3, offender: Player?, reason: string) -> ())
 	onGridFaultCallback = cb
+end
+
+function TaskEngineService.SetOnReelCollectedCallback(cb: () -> ())
+	onReelCollectedCallback = cb
 end
 
 function TaskEngineService.AreAllRelaysClamped(): boolean
@@ -668,13 +681,13 @@ function TaskEngineService.Start()
 			end
 
 			local char = player.Character
-			if not char then
+			if not char or not isPlayerAlive(player) then
 				endTurbineSession(t)
 				continue
 			end
 
 			t.PhaseClock += dt
-			local wobbleMult = if t.Progress >= 60 then 1.65 else 1.0
+			local wobbleMult = if t.Progress >= 60 then 1.35 else 1.0
 
 			-- Drifting safe-zone along horizontal beam (-0.42 .. +0.42)
 			t.TargetCenter = math.sin(t.PhaseClock * 0.72 * wobbleMult) * 0.36 + math.cos(t.PhaseClock * 1.45 * wobbleMult) * 0.08
@@ -722,6 +735,7 @@ function TaskEngineService.Start()
 			if t.Progress >= 100 then
 				t.Completed = true
 				t.Checkpoint = 100
+				t.Model:SetAttribute("Completed", true)
 				t.Prompt.Enabled = false
 				setModelStripColor(t.Model, Color3.fromRGB(85, 235, 165))
 				endTurbineSession(t)
