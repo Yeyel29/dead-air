@@ -27,11 +27,13 @@ local objHeaderLbl: TextLabel
 local objSectorBadge: TextLabel?
 local objRows: { TextLabel } = {}
 
--- Cached Sector 1 progress from server ObjectiveSync
+-- Cached Sector 1 & 2 progress from server ObjectiveSync
 local s1TurbinesDone, s1TurbinesTotal = 0, 2
 local s1RelaysDone, s1RelaysTotal = 0, 2
 local s1BreakerDone = false
-local reelsDone, reelsTotal = 0, 1
+local s1FuseDone = false
+local s2KeycardDone = false
+local reelsDone, reelsTotal = 0, 2
 local lastSectorCheck = 0
 
 -- Horizontal Heavy-Tilt Balance Beam CRT UI
@@ -41,7 +43,7 @@ local oscTelemetryLbl: TextLabel?
 local beamPivot: Frame
 local beamSafeZone: Frame
 local beamBall: Frame
-local oscProgFill: Frame
+local oscProgBar: RetroTheme.SegmentedBarHandle
 local oscProgText: TextLabel
 local oscWarnLbl: TextLabel
 local checkpointLeds: { Frame } = {}
@@ -56,10 +58,27 @@ local touchRight = false
 local lastSentDir = 0
 local lastCheckpoint = 0
 
+-- Sector 2: Photo-8-Style 4x3 Signal Node Alignment Grid Modal
+local dishPanel: Frame
+local dishTitle: TextLabel
+local dishCycleLbl: TextLabel?
+local dishStatusLbl: TextLabel
+local dishTimerBar: RetroTheme.SegmentedBarHandle
+local dishFreqPills: { TextLabel } = {}
+local dishNodeBtns: { TextButton } = {}
+local activeDishId: string? = nil
+local dishSequence: { number } = {}
+local dishMatched = 0
+local dishPreviewEndsAt = 0
+local dishCycleEndsAt = 0
+local dishCycleDuration = 9.5
+local dishWrongNode: number? = nil
+local dishWrongEndsAt = 0
+
 -- Handshake Banner UI
 local handshakeFrame: Frame
 local handshakeTitle: TextLabel
-local handshakeFill: Frame
+local handshakeBar: RetroTheme.SegmentedBarHandle
 local handshakeEndsAt = 0
 local handshakeDuration = 2.5
 
@@ -97,22 +116,28 @@ end
 
 local function refreshObjectiveChecklist()
 	local sector = getPlayerSector()
+	local fuseReady = s1FuseDone or (workspace:GetAttribute("S1_FuseCollected") == true)
+	local keyReady = s2KeycardDone or (workspace:GetAttribute("S2_KeycardCollected") == true)
+
 	if sector == 1 then
 		objHeaderLbl.Text = "SECTOR 1 // HYDRO-INTAKE"
 		if objSectorBadge then
 			objSectorBadge.Text = "S-01"
 		end
-		objRows[1].Text = string.format("[%s] Stabilize Turbines (%d/%d)", if s1TurbinesDone >= s1TurbinesTotal then "X" else " ", s1TurbinesDone, s1TurbinesTotal)
-		objRows[1].TextColor3 = if s1TurbinesDone >= s1TurbinesTotal then RetroTheme.Colors.Success else RetroTheme.Colors.TextPrimary
+		objRows[1].Text = string.format("[%s] Recover Fuse (West Workshop)", if fuseReady then "X" else " ")
+		objRows[1].TextColor3 = if fuseReady then RetroTheme.Colors.Success else RetroTheme.Colors.Amber
 
-		objRows[2].Text = string.format("[%s] Clamp Surge Relays (%d/%d)", if s1RelaysDone >= s1RelaysTotal then "X" else " ", s1RelaysDone, s1RelaysTotal)
-		objRows[2].TextColor3 = if s1RelaysDone >= s1RelaysTotal then RetroTheme.Colors.Success else RetroTheme.Colors.TextPrimary
+		objRows[2].Text = string.format("[%s] Stabilize Turbines (%d/%d)", if s1TurbinesDone >= s1TurbinesTotal then "X" else " ", s1TurbinesDone, s1TurbinesTotal)
+		objRows[2].TextColor3 = if s1TurbinesDone >= s1TurbinesTotal then RetroTheme.Colors.Success else RetroTheme.Colors.TextPrimary
 
-		objRows[3].Text = string.format("[%s] Breaker Handshake -> Airlock", if s1BreakerDone then "X" else " ")
-		objRows[3].TextColor3 = if s1BreakerDone then RetroTheme.Colors.Success else RetroTheme.Colors.TextPrimary
+		objRows[3].Text = string.format("[%s] Clamp Surge Relays (%d/%d)", if s1RelaysDone >= s1RelaysTotal then "X" else " ", s1RelaysDone, s1RelaysTotal)
+		objRows[3].TextColor3 = if s1RelaysDone >= s1RelaysTotal then RetroTheme.Colors.Success else RetroTheme.Colors.TextPrimary
 
-		objRows[4].Text = string.format("[%s] Optional: Telemetry Reel (%d/%d)", if reelsDone >= reelsTotal then "X" else " ", reelsDone, reelsTotal)
-		objRows[4].TextColor3 = if reelsDone >= reelsTotal then RetroTheme.Colors.Success else RetroTheme.Colors.TextMuted
+		objRows[4].Text = string.format("[%s] Breaker Handshake -> Airlock", if s1BreakerDone then "X" else " ")
+		objRows[4].TextColor3 = if s1BreakerDone then RetroTheme.Colors.Success else RetroTheme.Colors.TextPrimary
+
+		objRows[5].Text = string.format("[%s] Telemetry Reels (%d/%d) | [TAB] Map", if reelsDone >= reelsTotal and reelsTotal > 0 then "X" else " ", reelsDone, math.max(1, reelsTotal))
+		objRows[5].TextColor3 = if reelsDone >= reelsTotal and reelsTotal > 0 then RetroTheme.Colors.Success else RetroTheme.Colors.TextMuted
 	elseif sector == 2 then
 		local dishDone, dishTotal = countTaggedCompleted("RelayDish")
 		if dishTotal == 0 then
@@ -122,17 +147,20 @@ local function refreshObjectiveChecklist()
 		if objSectorBadge then
 			objSectorBadge.Text = "S-02"
 		end
-		objRows[1].Text = string.format("[%s] Align Relay Dishes (%d/%d)", if dishDone >= dishTotal then "X" else " ", dishDone, dishTotal)
-		objRows[1].TextColor3 = if dishDone >= dishTotal then RetroTheme.Colors.Success else RetroTheme.Colors.TextPrimary
+		objRows[1].Text = string.format("[%s] Override Keycard (East Archive)", if keyReady then "X" else " ")
+		objRows[1].TextColor3 = if keyReady then RetroTheme.Colors.Success else RetroTheme.Colors.Amber
 
-		objRows[2].Text = "[ ] Freeze Pale Static w/ UV [F]"
-		objRows[2].TextColor3 = RetroTheme.Colors.Violet
+		objRows[2].Text = string.format("[%s] Align Signal Dishes (%d/%d)", if dishDone >= dishTotal then "X" else " ", dishDone, dishTotal)
+		objRows[2].TextColor3 = if dishDone >= dishTotal then RetroTheme.Colors.Success else RetroTheme.Colors.TextPrimary
 
-		objRows[3].Text = "[ ] Scan Cantor Waveform [G]"
-		objRows[3].TextColor3 = RetroTheme.Colors.Teal
+		objRows[3].Text = "[ ] UV Pale Static [F] / Scan [G]"
+		objRows[3].TextColor3 = RetroTheme.Colors.Violet
 
 		objRows[4].Text = string.format("[%s] Proceed to Airlock 2-3", if dishDone >= dishTotal then ">" else " ")
-		objRows[4].TextColor3 = if dishDone >= dishTotal then RetroTheme.Colors.Amber else RetroTheme.Colors.TextMuted
+		objRows[4].TextColor3 = if dishDone >= dishTotal then RetroTheme.Colors.Success else RetroTheme.Colors.TextMuted
+
+		objRows[5].Text = string.format("[%s] Telemetry Reels (%d/%d) | [TAB] Map", if reelsDone >= reelsTotal and reelsTotal > 0 then "X" else " ", reelsDone, math.max(1, reelsTotal))
+		objRows[5].TextColor3 = RetroTheme.Colors.TextMuted
 	else
 		local bankDone, bankTotal = countTaggedCompleted("CorruptedServerBank")
 		if bankTotal == 0 then
@@ -154,6 +182,9 @@ local function refreshObjectiveChecklist()
 
 		objRows[4].Text = string.format("[%s] Telemetry Reels Logged (%d)", if reelsDone > 0 then "X" else " ", reelsDone)
 		objRows[4].TextColor3 = RetroTheme.Colors.TextMuted
+
+		objRows[5].Text = "Press [TAB] for Facility Blueprint"
+		objRows[5].TextColor3 = RetroTheme.Colors.Teal
 	end
 end
 
@@ -166,12 +197,12 @@ local function buildUI()
 	screenGui.Parent = playerGui
 	RetroTheme.AttachResponsiveScale(screenGui)
 
-	-- 1. Top-Left Dynamic Sector Objective Checklist
+	-- 1. Top-Left Dynamic Sector Objective Checklist (5 rows, Photo-8 beveled chassis)
 	local objPanel = Instance.new("Frame")
 	objPanel.Name = "ObjectivePanel"
 	objPanel.AnchorPoint = Vector2.new(0, 0)
 	objPanel.Position = UDim2.new(0, 18, 0, 62)
-	objPanel.Size = UDim2.fromOffset(296, 126)
+	objPanel.Size = UDim2.fromOffset(312, 146)
 	objPanel.Parent = screenGui
 	RetroTheme.StylePanel(objPanel, RetroTheme.Colors.SlotBorder, 6)
 
@@ -183,7 +214,7 @@ local function buildUI()
 	)
 
 	objRows = {}
-	for i = 1, 4 do
+	for i = 1, 5 do
 		local lbl = Instance.new("TextLabel")
 		lbl.Position = UDim2.fromOffset(12, 38 + (i - 1) * 20)
 		lbl.Size = UDim2.new(1, -24, 0, 18)
@@ -308,40 +339,17 @@ local function buildUI()
 	oscWarnLbl.ZIndex = 6
 	oscWarnLbl.Parent = crtScreen
 
-	-- Stability Progress Bar + 25% / 50% / 75% Checkpoint LEDs
-	local progBg = Instance.new("Frame")
-	progBg.Position = UDim2.fromOffset(16, 190)
-	progBg.Size = UDim2.new(1, -32, 0, 16)
-	progBg.BackgroundColor3 = RetroTheme.Colors.CRTScreenBg
-	progBg.BorderSizePixel = 0
-	progBg.Parent = oscPanel
-	RetroTheme.MakeCorner(progBg, 3)
-	RetroTheme.MakeStroke(progBg, RetroTheme.Colors.SlotBorder, 1, 0.35)
-
-	oscProgFill = Instance.new("Frame")
-	oscProgFill.Size = UDim2.fromScale(0, 1)
-	oscProgFill.BackgroundColor3 = RetroTheme.Colors.Success
-	oscProgFill.BorderSizePixel = 0
-	oscProgFill.Parent = progBg
-	RetroTheme.MakeCorner(oscProgFill, 3)
+	-- Stability Segmented Progress Bar + 25% / 50% / 75% Checkpoint LEDs
+	oscProgBar = RetroTheme.MakeSegmentedBar(oscPanel, UDim2.fromOffset(16, 190), UDim2.new(1, -32, 0, 16), 16, RetroTheme.Colors.Success)
 
 	checkpointLeds = {}
 	for i, frac in ipairs({ 0.25, 0.5, 0.75 }) do
-		local tick = Instance.new("Frame")
-		tick.Position = UDim2.fromScale(frac, 0)
-		tick.Size = UDim2.new(0, 2, 1, 0)
-		tick.BackgroundColor3 = RetroTheme.Colors.TextPrimary
-		tick.BackgroundTransparency = 0.45
-		tick.BorderSizePixel = 0
-		tick.ZIndex = 3
-		tick.Parent = progBg
-
 		local led = Instance.new("Frame")
 		led.AnchorPoint = Vector2.new(0.5, 0)
 		led.Position = UDim2.new(frac, 0, 1, 4)
 		led.Size = UDim2.fromOffset(8, 8)
 		led.BackgroundColor3 = Color3.fromRGB(42, 56, 52)
-		led.Parent = progBg
+		led.Parent = oscProgBar.Container
 		RetroTheme.MakeCorner(led, 4)
 		checkpointLeds[i] = led
 	end
@@ -410,6 +418,110 @@ local function buildUI()
 		end
 	end)
 
+	-- 2B. Sector 2: Photo-8-Style 4x3 Signal Node Alignment Grid Modal
+	dishPanel = Instance.new("Frame")
+	dishPanel.Name = "SignalNodeGridModal"
+	dishPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+	dishPanel.Position = UDim2.fromScale(0.5, 0.5)
+	dishPanel.Size = UDim2.fromOffset(472, 396)
+	dishPanel.Visible = false
+	dishPanel.Parent = screenGui
+	RetroTheme.StylePanel(dishPanel, RetroTheme.Colors.Teal, 7)
+
+	dishTitle, dishCycleLbl = RetroTheme.MakeHeaderBar(
+		dishPanel,
+		"RELAY DISH // SIGNAL NODE GRID",
+		RetroTheme.Colors.Teal,
+		"CYCLE 1/3"
+	)
+
+	-- 3 Harmonic Frequency Pill Badges
+	dishFreqPills = {}
+	for i, freqTxt in ipairs({ "1: 4.7 Hz", "2: 9.2 Hz", "3: 14.1 Hz" }) do
+		local pill = Instance.new("TextLabel")
+		pill.Position = UDim2.new((i - 1) / 3, 16, 0, 40)
+		pill.Size = UDim2.new(1 / 3, -22, 0, 24)
+		pill.BackgroundColor3 = RetroTheme.Colors.CRTScreenBg
+		pill.Font = RetroTheme.Font
+		pill.TextSize = 11
+		pill.TextColor3 = RetroTheme.Colors.TextMuted
+		pill.Text = freqTxt
+		pill.Parent = dishPanel
+		RetroTheme.MakeCorner(pill, 4)
+		RetroTheme.MakeStroke(pill, RetroTheme.Colors.SlotBorder, 1.2)
+		dishFreqPills[i] = pill
+	end
+
+	dishTimerBar = RetroTheme.MakeSegmentedBar(dishPanel, UDim2.fromOffset(16, 72), UDim2.new(1, -32, 0, 14), 14, RetroTheme.Colors.Amber)
+
+	dishStatusLbl = Instance.new("TextLabel")
+	dishStatusLbl.Position = UDim2.fromOffset(16, 92)
+	dishStatusLbl.Size = UDim2.new(1, -32, 0, 20)
+	dishStatusLbl.BackgroundTransparency = 1
+	dishStatusLbl.Font = RetroTheme.Font
+	dishStatusLbl.TextSize = 12
+	dishStatusLbl.TextColor3 = RetroTheme.Colors.Amber
+	dishStatusLbl.Text = "MEMORIZE HIGHLIGHTED SIGNAL NODES..."
+	dishStatusLbl.Parent = dishPanel
+
+	-- 4x3 Grid of 12 Beveled 48px-Tall Tactical Nodes (Mobile + PC friendly)
+	local nodeGrid = Instance.new("Frame")
+	nodeGrid.Position = UDim2.fromOffset(16, 118)
+	nodeGrid.Size = UDim2.new(1, -32, 0, 212)
+	nodeGrid.Parent = dishPanel
+	RetroTheme.StyleCRTScreen(nodeGrid, RetroTheme.Colors.SlotBorder)
+
+	local gridInner = Instance.new("Frame")
+	gridInner.Position = UDim2.fromOffset(10, 10)
+	gridInner.Size = UDim2.new(1, -20, 1, -20)
+	gridInner.BackgroundTransparency = 1
+	gridInner.ZIndex = 4
+	gridInner.Parent = nodeGrid
+
+	local gLayout = Instance.new("UIGridLayout")
+	gLayout.CellSize = UDim2.new(0.25, -8, 0, 56)
+	gLayout.CellPadding = UDim2.fromOffset(8, 8)
+	gLayout.FillDirectionMaxCells = 4
+	gLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	gLayout.Parent = gridInner
+
+	dishNodeBtns = {}
+	for idx = 1, 12 do
+		local nb = Instance.new("TextButton")
+		nb.Name = "Node_" .. idx
+		nb.LayoutOrder = idx
+		nb.TextSize = 14
+		nb.Text = string.format("%02d", idx)
+		nb.ZIndex = 5
+		nb.Parent = gridInner
+		RetroTheme.StyleButton(nb, "default", true)
+		nb.MouseButton1Click:Connect(function()
+			if not activeDishId or os.clock() < dishPreviewEndsAt then
+				return
+			end
+			SoundServiceController.Play2D("UIButtonClick")
+			Remotes.GetEvent(Remotes.EventNames.TaskActionRequested):FireServer({
+				Action = "DishNodeClick",
+				DishId = activeDishId,
+				NodeIndex = idx,
+			})
+		end)
+		dishNodeBtns[idx] = nb
+	end
+
+	local dishAbortBtn = Instance.new("TextButton")
+	dishAbortBtn.Position = UDim2.fromOffset(16, 340)
+	dishAbortBtn.Size = UDim2.new(1, -32, 0, 44)
+	dishAbortBtn.TextSize = 11
+	dishAbortBtn.Text = "[ESC] ABORT & FLEE (SAVES COMPLETED CYCLES)"
+	dishAbortBtn.Parent = dishPanel
+	RetroTheme.StyleButton(dishAbortBtn, "danger", false)
+	dishAbortBtn.MouseButton1Click:Connect(function()
+		if activeDishId then
+			Remotes.GetEvent(Remotes.EventNames.TaskActionRequested):FireServer({ Action = "DishAbort" })
+		end
+	end)
+
 	-- 3. Top-Center Breaker Handshake Countdown Banner
 	handshakeFrame = Instance.new("Frame")
 	handshakeFrame.AnchorPoint = Vector2.new(0.5, 0)
@@ -429,20 +541,7 @@ local function buildUI()
 	handshakeTitle.Text = "BREAKER A PRIMED: THROW BREAKER B!"
 	handshakeTitle.Parent = handshakeFrame
 
-	local hsBg = Instance.new("Frame")
-	hsBg.Position = UDim2.fromOffset(12, 34)
-	hsBg.Size = UDim2.new(1, -24, 0, 12)
-	hsBg.BackgroundColor3 = RetroTheme.Colors.CRTScreenBg
-	hsBg.BorderSizePixel = 0
-	hsBg.Parent = handshakeFrame
-	RetroTheme.MakeCorner(hsBg, 3)
-
-	handshakeFill = Instance.new("Frame")
-	handshakeFill.Size = UDim2.fromScale(1, 1)
-	handshakeFill.BackgroundColor3 = RetroTheme.Colors.Amber
-	handshakeFill.BorderSizePixel = 0
-	handshakeFill.Parent = hsBg
-	RetroTheme.MakeCorner(handshakeFill, 3)
+	handshakeBar = RetroTheme.MakeSegmentedBar(handshakeFrame, UDim2.fromOffset(12, 34), UDim2.new(1, -24, 0, 14), 14, RetroTheme.Colors.Amber)
 
 	-- 4. Toast Banner (Top-Center below Handshake)
 	toastFrame = Instance.new("Frame")
@@ -534,13 +633,66 @@ local function updateBalanceBeamVisuals(data: any)
 		oscTelemetryLbl.TextColor3 = if progress >= 60 then RetroTheme.Colors.Danger else RetroTheme.Colors.Amber
 	end
 
-	oscProgFill.Size = UDim2.fromScale(math.clamp(progress / 100, 0, 1), 1)
+	oscProgBar.SetFraction(progress / 100, if noiseSpike then RetroTheme.Colors.Danger else RetroTheme.Colors.Success)
 	oscProgText.Text = string.format("STABILITY: %d%% | CHECKPOINT: %d%% | HOLD [A]/[D] OR PEDALS", math.floor(progress + 0.5), cp)
 	oscWarnLbl.Visible = noiseSpike
 
 	for i, led in ipairs(checkpointLeds) do
 		local threshold = i * 25
 		led.BackgroundColor3 = if cp >= threshold then RetroTheme.Colors.Success else Color3.fromRGB(42, 56, 52)
+	end
+end
+
+local function refreshDishNodeVisuals()
+	if not activeDishId then
+		return
+	end
+	local now = os.clock()
+	local isPreview = now < dishPreviewEndsAt
+	local wrongActive = dishWrongNode ~= nil and now < dishWrongEndsAt
+
+	if isPreview then
+		dishStatusLbl.Text = "OBSERVE SEQUENCE: LOCK NODES IN ORDER (1 -> 2 -> 3)"
+		dishStatusLbl.TextColor3 = RetroTheme.Colors.Amber
+	elseif wrongActive then
+		dishStatusLbl.Text = "!! PHASE MISMATCH (-1.0s & NOISE SPIKE) !!"
+		dishStatusLbl.TextColor3 = RetroTheme.Colors.Danger
+	else
+		dishStatusLbl.Text = string.format("TAP NODE #%d OF %d TO LOCK CARRIER FREQUENCY", math.min(dishMatched + 1, #dishSequence), #dishSequence)
+		dishStatusLbl.TextColor3 = RetroTheme.Colors.Teal
+	end
+
+	for i, pill in ipairs(dishFreqPills) do
+		local matched = i <= dishMatched
+		pill.TextColor3 = if matched then RetroTheme.Colors.Success elseif i == dishMatched + 1 then RetroTheme.Colors.Amber else RetroTheme.Colors.TextMuted
+	end
+
+	for idx, btn in ipairs(dishNodeBtns) do
+		local seqOrder: number? = nil
+		for sIdx, nodeNum in ipairs(dishSequence) do
+			if nodeNum == idx then
+				seqOrder = sIdx
+				break
+			end
+		end
+
+		if wrongActive and dishWrongNode == idx then
+			btn.BackgroundColor3 = RetroTheme.Colors.Danger
+			btn.TextColor3 = Color3.fromRGB(255, 240, 238)
+			btn.Text = "ERR"
+		elseif seqOrder ~= nil and seqOrder <= dishMatched then
+			btn.BackgroundColor3 = RetroTheme.Colors.SlotActive
+			btn.TextColor3 = RetroTheme.Colors.Success
+			btn.Text = string.format("[%d] OK", seqOrder)
+		elseif isPreview and seqOrder ~= nil then
+			btn.BackgroundColor3 = RetroTheme.Colors.Amber
+			btn.TextColor3 = Color3.fromRGB(16, 20, 24)
+			btn.Text = string.format("STEP %d", seqOrder)
+		else
+			btn.BackgroundColor3 = RetroTheme.Colors.SlotBg
+			btn.TextColor3 = RetroTheme.Colors.TextPrimary
+			btn.Text = string.format("%02d", idx)
+		end
 	end
 end
 
@@ -567,9 +719,54 @@ function DiegeticTaskUI.Start()
 			s1RelaysDone = data.RelaysClamped or s1RelaysDone
 			s1RelaysTotal = data.RelaysTotal or s1RelaysTotal
 			s1BreakerDone = data.BreakerComplete == true
+			s1FuseDone = data.FuseCollected == true
+			s2KeycardDone = data.KeycardCollected == true
 			reelsDone = data.ReelsCollected or reelsDone
 			reelsTotal = data.ReelsTotal or reelsTotal
 			refreshObjectiveChecklist()
+		elseif kind == "DishStage" then
+			activeDishId = tostring(data.DishId)
+			dishSequence = data.Sequence or {}
+			dishMatched = tonumber(data.Matched) or 0
+			local prevSec = tonumber(data.PreviewSeconds) or 1.35
+			dishCycleDuration = tonumber(data.Duration) or 9.5
+			local now = os.clock()
+			dishPreviewEndsAt = now + prevSec
+			dishCycleEndsAt = now + prevSec + dishCycleDuration
+			dishWrongNode = nil
+			dishTitle.Text = string.upper(activeDishId) .. " // SIGNAL NODE GRID"
+			if dishCycleLbl then
+				dishCycleLbl.Text = string.format("CYCLE %d/%d", tonumber(data.Cycle) or 1, tonumber(data.TotalCycles) or 3)
+			end
+			if typeof(data.Frequencies) == "table" then
+				for i, pill in ipairs(dishFreqPills) do
+					pill.Text = string.format("%d: %s", i, tostring(data.Frequencies[i] or "4.7 Hz"))
+				end
+			end
+			if not dishPanel.Visible then
+				RetroTheme.CloseOtherModals("SignalNodeGrid")
+				RetroTheme.SetModalVisible(dishPanel, true)
+			end
+			SoundServiceController.Play2D("UIConfirmBeep", 0.9)
+			refreshDishNodeVisuals()
+		elseif kind == "DishProgress" then
+			if activeDishId == tostring(data.DishId) then
+				dishMatched = tonumber(data.Matched) or dishMatched
+				dishCycleEndsAt = os.clock() + (tonumber(data.Remaining) or 0)
+				if data.WrongNode then
+					dishWrongNode = tonumber(data.WrongNode)
+					dishWrongEndsAt = os.clock() + 0.45
+					SoundServiceController.Play2D("OpticOverheatHiss", 0.5)
+				else
+					SoundServiceController.Play2D("UIConfirmBeep", 1.0)
+				end
+				refreshDishNodeVisuals()
+			end
+		elseif kind == "DishClosed" then
+			activeDishId = nil
+			dishSequence = {}
+			dishMatched = 0
+			RetroTheme.SetModalVisible(dishPanel, false)
 		elseif kind == "Toast" then
 			showToast(tostring(data.Message or ""), data.Color)
 		elseif kind == "TurbineOpened" then
@@ -621,6 +818,10 @@ function DiegeticTaskUI.Start()
 	end)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if activeDishId and (input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.ButtonB) then
+			actionRemote:FireServer({ Action = "DishAbort" })
+			return
+		end
 		if not activeTurbineId then
 			return
 		end
@@ -671,6 +872,12 @@ function DiegeticTaskUI.Start()
 			end
 		end
 
+		if activeDishId then
+			local rem = math.max(0, dishCycleEndsAt - now)
+			dishTimerBar.SetFraction(rem / math.max(1, dishCycleDuration), if rem < 2.5 then RetroTheme.Colors.Danger else RetroTheme.Colors.Amber)
+			refreshDishNodeVisuals()
+		end
+
 		if handshakeEndsAt > 0 then
 			local rem = handshakeEndsAt - now
 			if rem <= 0 then
@@ -678,7 +885,7 @@ function DiegeticTaskUI.Start()
 				handshakeFrame.Visible = false
 				SoundServiceController.SetLoopActive("BreakerPrimeWhine", false)
 			else
-				handshakeFill.Size = UDim2.fromScale(math.clamp(rem / handshakeDuration, 0, 1), 1)
+				handshakeBar.SetFraction(rem / handshakeDuration, if rem < 1.2 then RetroTheme.Colors.Danger else RetroTheme.Colors.Amber)
 			end
 		end
 	end)

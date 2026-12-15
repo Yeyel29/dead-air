@@ -28,7 +28,7 @@ local crtPanel: Frame
 local crtTitle: TextLabel
 local crtStageLbl: TextLabel?
 local crtCommandLbl: TextLabel
-local crtTimerFill: Frame
+local crtTimerBar: RetroTheme.SegmentedBarHandle
 local crtStatusLbl: TextLabel
 local keypadButtons: { TextButton } = {}
 
@@ -126,20 +126,7 @@ local function buildUI()
 	crtCommandLbl.Text = "PURGE-04"
 	crtCommandLbl.Parent = crtWell
 
-	local tBg = Instance.new("Frame")
-	tBg.Position = UDim2.fromOffset(14, 104)
-	tBg.Size = UDim2.new(1, -28, 0, 12)
-	tBg.BackgroundColor3 = RetroTheme.Colors.CRTScreenBg
-	tBg.BorderSizePixel = 0
-	tBg.Parent = crtPanel
-	RetroTheme.MakeCorner(tBg, 3)
-
-	crtTimerFill = Instance.new("Frame")
-	crtTimerFill.Size = UDim2.fromScale(1, 1)
-	crtTimerFill.BackgroundColor3 = RetroTheme.Colors.Amber
-	crtTimerFill.BorderSizePixel = 0
-	crtTimerFill.Parent = tBg
-	RetroTheme.MakeCorner(crtTimerFill, 3)
+	crtTimerBar = RetroTheme.MakeSegmentedBar(crtPanel, UDim2.fromOffset(14, 104), UDim2.new(1, -28, 0, 14), 14, RetroTheme.Colors.Amber)
 
 	crtStatusLbl = Instance.new("TextLabel")
 	crtStatusLbl.Position = UDim2.fromOffset(14, 122)
@@ -352,8 +339,7 @@ function CRTAndDebriefUI.Start()
 	RunService.RenderStepped:Connect(function()
 		if activeBankId and stageEndsAt > 0 then
 			local rem = math.max(0, stageEndsAt - os.clock())
-			crtTimerFill.Size = UDim2.fromScale(math.clamp(rem / stageDuration, 0, 1), 1)
-			crtTimerFill.BackgroundColor3 = if rem <= 2.2 then RetroTheme.Colors.Danger else RetroTheme.Colors.Amber
+			crtTimerBar.SetFraction(rem / stageDuration, if rem <= 2.2 then RetroTheme.Colors.Danger else RetroTheme.Colors.Amber)
 		end
 	end)
 end

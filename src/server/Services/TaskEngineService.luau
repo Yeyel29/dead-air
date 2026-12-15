@@ -37,15 +37,29 @@ export type TurbineState = {
 	LastNoiseAt: number,
 }
 
+export type DishState = {
+	Model: Model,
+	Prompt: ProximityPrompt,
+	Cycle: number, -- 1..3
+	Completed: boolean,
+	OccupiedBy: Player?,
+	Sequence: { number }, -- 3 distinct indices in 1..12
+	Matched: number, -- 0..3
+	CycleEndsAt: number,
+}
+
 local TaskEngineService = {}
 
 local started = false
 local turbines: { [string]: TurbineState } = {}
+local dishes: { [string]: DishState } = {}
 local relaysClamped: { [string]: boolean } = {}
 local totalRelays = 0
 local totalTurbines = 0
 local totalDishes = 0
 local airlock23Opened = false
+local s1FuseCollected = false
+local s2KeycardCollected = false
 
 -- Family B: Breaker Handshake state
 local breakerModels: { [string]: Model } = {}
@@ -67,7 +81,10 @@ local onReelCollectedCallback: (() -> ())? = nil
 local TURBINE_GAIN_PER_SEC = 100 / 8.5 -- ~8.5s total safe-band time
 local TURBINE_DECAY_PER_SEC = 6.5
 local COOP_HANDSHAKE_WINDOW = 2.5
-local SOLO_CAPACITOR_WINDOW = 3.8 -- Tuned for 44-stud wall-to-wall sprint across Turbine Hall
+local SOLO_CAPACITOR_WINDOW = 6.5 -- Calibrated for 56-stud West-to-East expanded wing sprint
+local DISH_CYCLE_DURATION = 9.5
+local DISH_PREVIEW_SECONDS = 1.35
+local DISH_FREQUENCIES = { "4.7 Hz", "9.2 Hz", "14.1 Hz" }
 
 local function isPlayerAlive(player: Player): boolean
 	local status = player:GetAttribute("PlayerStatus")
@@ -115,8 +132,8 @@ end
 
 local function getDishesCompleted(): number
 	local done = 0
-	for _, t in pairs(turbines) do
-		if t.Sector == 2 and t.Completed then
+	for _, d in pairs(dishes) do
+		if d.Completed then
 			done += 1
 		end
 	end
@@ -149,6 +166,8 @@ local function broadcastObjectiveSync(targetPlayer: Player?)
 		ReelsCollected = reelsCollected,
 		ReelsTotal = totalReels,
 		TelemetryPoints = telemetryBonusPoints,
+		FuseCollected = s1FuseCollected,
+		KeycardCollected = s2KeycardCollected,
 	}
 	if targetPlayer then
 		remote:FireClient(targetPlayer, payload)
@@ -293,8 +312,107 @@ local function endTurbineSession(turbine: TurbineState)
 	end
 end
 
+local function endDishSession(dish: DishState)
+	local player = dish.OccupiedBy
+	dish.OccupiedBy = nil
+	dish.Matched = 0
+	if not dish.Completed then
+		dish.Prompt.Enabled = true
+	end
+	if player then
+		setPlayerMovementLocked(player, false)
+		Remotes.GetEvent(Remotes.EventNames.TaskStateUpdated):FireClient(player, {
+			Type = "DishClosed",
+			DishId = dish.Model.Name,
+			Completed = dish.Completed,
+		})
+	end
+end
+
+local function generateDishSequence(): { number }
+	local pool = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }
+	local seq = {}
+	for _ = 1, 3 do
+		local idx = math.random(1, #pool)
+		table.insert(seq, pool[idx])
+		table.remove(pool, idx)
+	end
+	return seq
+end
+
+local function startDishCycle(dish: DishState, player: Player)
+	dish.Sequence = generateDishSequence()
+	dish.Matched = 0
+	dish.CycleEndsAt = os.clock() + DISH_CYCLE_DURATION + DISH_PREVIEW_SECONDS
+	Remotes.GetEvent(Remotes.EventNames.TaskStateUpdated):FireClient(player, {
+		Type = "DishStage",
+		DishId = dish.Model.Name,
+		Cycle = dish.Cycle,
+		TotalCycles = 3,
+		Sequence = dish.Sequence,
+		Frequencies = DISH_FREQUENCIES,
+		PreviewSeconds = DISH_PREVIEW_SECONDS,
+		Duration = DISH_CYCLE_DURATION,
+		Matched = 0,
+	})
+end
+
+local function bindRelayDishes()
+	local function setupDish(inst: Instance)
+		if not inst:IsA("Model") or dishes[inst.Name] then
+			return
+		end
+		local prompt = inst:FindFirstChildWhichIsA("ProximityPrompt", true)
+		if not prompt then
+			return
+		end
+		totalDishes += 1
+		local state: DishState = {
+			Model = inst,
+			Prompt = prompt,
+			Cycle = 1,
+			Completed = false,
+			OccupiedBy = nil,
+			Sequence = {},
+			Matched = 0,
+			CycleEndsAt = 0,
+		}
+		dishes[inst.Name] = state
+		prompt.HoldDuration = 0.25
+		prompt.ActionText = "Align Signal Nodes (3 Cycles)"
+
+		prompt.Triggered:Connect(function(player: Player)
+			if state.Completed or state.OccupiedBy ~= nil or not isPlayerAlive(player) then
+				return
+			end
+			if not s2KeycardCollected and #CollectionService:GetTagged("Sector2KeycardPickup") > 0 then
+				sendToast(player, "OVERRIDE KEYCARD REQUIRED — SEARCH EAST SIGNAL ARCHIVE OFFICE!", Color3.fromRGB(255, 165, 65))
+				return
+			end
+			if player:GetAttribute("IsSwitching") == true then
+				sendToast(player, "RIG SWITCHING — WAIT FOR RELAY LOCKOUT")
+				return
+			end
+			for _, other in pairs(dishes) do
+				if other.OccupiedBy == player then
+					return
+				end
+			end
+			state.OccupiedBy = player
+			state.Prompt.Enabled = false
+			setPlayerMovementLocked(player, true)
+			startDishCycle(state, player)
+		end)
+	end
+
+	for _, inst in ipairs(CollectionService:GetTagged("RelayDish")) do
+		setupDish(inst)
+	end
+	CollectionService:GetInstanceAddedSignal("RelayDish"):Connect(setupDish)
+end
+
 local function bindHydroTurbines()
-	local function setup(inst: Instance, sectorNum: number)
+	local function setup(inst: Instance)
 		if not inst:IsA("Model") or turbines[inst.Name] then
 			return
 		end
@@ -303,15 +421,11 @@ local function bindHydroTurbines()
 			return
 		end
 
-		if sectorNum == 1 then
-			totalTurbines += 1
-		else
-			totalDishes += 1
-		end
+		totalTurbines += 1
 		local state: TurbineState = {
 			Model = inst,
 			Prompt = prompt,
-			Sector = sectorNum,
+			Sector = 1,
 			Progress = 0,
 			Checkpoint = 0,
 			Completed = false,
@@ -366,17 +480,9 @@ local function bindHydroTurbines()
 	end
 
 	for _, inst in ipairs(CollectionService:GetTagged("HydroTurbine")) do
-		setup(inst, 1)
+		setup(inst)
 	end
-	CollectionService:GetInstanceAddedSignal("HydroTurbine"):Connect(function(inst)
-		setup(inst, 1)
-	end)
-	for _, inst in ipairs(CollectionService:GetTagged("RelayDish")) do
-		setup(inst, 2)
-	end
-	CollectionService:GetInstanceAddedSignal("RelayDish"):Connect(function(inst)
-		setup(inst, 2)
-	end)
+	CollectionService:GetInstanceAddedSignal("HydroTurbine"):Connect(setup)
 end
 
 local function bindSurgeRelays()
@@ -443,6 +549,10 @@ local function bindBreakers()
 			end
 			if getTurbinesCompleted() < totalTurbines then
 				sendToast(player, string.format("STABILIZE BOTH HYDRO-TURBINES FIRST (%d/%d)", getTurbinesCompleted(), totalTurbines))
+				return
+			end
+			if not s1FuseCollected and #CollectionService:GetTagged("Sector1FusePickup") > 0 then
+				sendToast(player, "BREAKER FUSE MISSING — RECOVER FROM WEST MAINTENANCE WORKSHOP!", Color3.fromRGB(255, 165, 65))
 				return
 			end
 
@@ -587,12 +697,59 @@ local function bindCollectibles()
 		end)
 	end
 
+	local function setupKeyPickup(inst: Instance, isSector1Fuse: boolean)
+		if not inst:IsA("Model") then
+			return
+		end
+		local prompt = inst:FindFirstChildWhichIsA("ProximityPrompt", true)
+		if not prompt then
+			return
+		end
+		prompt.Triggered:Connect(function(player: Player)
+			if not isPlayerAlive(player) or inst:GetAttribute("Collected") == true then
+				return
+			end
+			inst:SetAttribute("Collected", true)
+			prompt.Enabled = false
+			for _, d in ipairs(inst:GetDescendants()) do
+				if d:IsA("BasePart") then
+					d.Transparency = 1
+					d.CanCollide = false
+				elseif d:IsA("PointLight") then
+					d.Enabled = false
+				end
+			end
+			if isSector1Fuse then
+				s1FuseCollected = true
+				workspace:SetAttribute("S1_FuseCollected", true)
+				sendToast(nil, player.Name .. " RECOVERED BREAKER FUSE — BREAKERS A & B READY!", Color3.fromRGB(95, 240, 185))
+			else
+				s2KeycardCollected = true
+				workspace:SetAttribute("S2_KeycardCollected", true)
+				sendToast(nil, player.Name .. " RECOVERED OVERRIDE KEYCARD — RELAY DISHES UNLOCKED!", Color3.fromRGB(95, 240, 185))
+			end
+			broadcastObjectiveSync(nil)
+		end)
+	end
+
 	for _, inst in ipairs(CollectionService:GetTagged("TelemetryReel")) do
 		setupReel(inst)
 	end
 	for _, inst in ipairs(CollectionService:GetTagged("CassetteDeck")) do
 		setupCassette(inst)
 	end
+	for _, inst in ipairs(CollectionService:GetTagged("Sector1FusePickup")) do
+		setupKeyPickup(inst, true)
+	end
+	CollectionService:GetInstanceAddedSignal("Sector1FusePickup"):Connect(function(inst)
+		setupKeyPickup(inst, true)
+	end)
+	for _, inst in ipairs(CollectionService:GetTagged("Sector2KeycardPickup")) do
+		setupKeyPickup(inst, false)
+	end
+	CollectionService:GetInstanceAddedSignal("Sector2KeycardPickup"):Connect(function(inst)
+		setupKeyPickup(inst, false)
+	end)
 end
 
 function TaskEngineService.SetOnGridFaultCallback(cb: (position: Vector3, offender: Player?, reason: string) -> ())
@@ -613,7 +770,11 @@ function TaskEngineService.Start()
 	end
 	started = true
 
+	workspace:SetAttribute("S1_FuseCollected", false)
+	workspace:SetAttribute("S2_KeycardCollected", false)
+
 	bindHydroTurbines()
+	bindRelayDishes()
 	bindSurgeRelays()
 	bindBreakers()
 	bindCollectibles()
@@ -637,6 +798,59 @@ function TaskEngineService.Start()
 					endTurbineSession(turbine)
 				end
 			end
+		elseif action == "DishNodeClick" then
+			local dish = dishes[tostring(payload.DishId or "")]
+			local nodeIdx = tonumber(payload.NodeIndex)
+			if not dish or dish.OccupiedBy ~= player or dish.Completed or not nodeIdx then
+				return
+			end
+			local expected = dish.Sequence[dish.Matched + 1]
+			if nodeIdx == expected then
+				dish.Matched += 1
+				if dish.Matched >= #dish.Sequence then
+					if dish.Cycle >= 3 then
+						dish.Completed = true
+						dish.Model:SetAttribute("Completed", true)
+						dish.Prompt.Enabled = false
+						setModelStripColor(dish.Model, Color3.fromRGB(85, 235, 165))
+						endDishSession(dish)
+						sendToast(nil, dish.Model.Name .. " SIGNAL LOCKED!", Color3.fromRGB(95, 240, 175))
+						if totalDishes > 0 and getDishesCompleted() >= totalDishes then
+							unsealAirlock23()
+						end
+						broadcastObjectiveSync(nil)
+					else
+						dish.Cycle += 1
+						startDishCycle(dish, player)
+					end
+				else
+					Remotes.GetEvent(Remotes.EventNames.TaskStateUpdated):FireClient(player, {
+						Type = "DishProgress",
+						DishId = dish.Model.Name,
+						Matched = dish.Matched,
+						WrongNode = nil,
+						Remaining = math.max(0, dish.CycleEndsAt - os.clock()),
+					})
+				end
+			else
+				dish.CycleEndsAt -= 1.0
+				if dish.Model.PrimaryPart then
+					emitThreatNoise(dish.Model.PrimaryPart.Position, "RELAY DISH NOISE SPIKE!")
+				end
+				Remotes.GetEvent(Remotes.EventNames.TaskStateUpdated):FireClient(player, {
+					Type = "DishProgress",
+					DishId = dish.Model.Name,
+					Matched = dish.Matched,
+					WrongNode = nodeIdx,
+					Remaining = math.max(0, dish.CycleEndsAt - os.clock()),
+				})
+			end
+		elseif action == "DishAbort" then
+			for _, dish in pairs(dishes) do
+				if dish.OccupiedBy == player then
+					endDishSession(dish)
+				end
+			end
 		end
 	end)
 
@@ -650,6 +864,11 @@ function TaskEngineService.Start()
 		for _, turbine in pairs(turbines) do
 			if turbine.OccupiedBy == player then
 				endTurbineSession(turbine)
+			end
+		end
+		for _, dish in pairs(dishes) do
+			if dish.OccupiedBy == player then
+				endDishSession(dish)
 			end
 		end
 	end)
@@ -672,6 +891,19 @@ function TaskEngineService.Start()
 		local shouldSyncClients = tickAccum >= 0.04
 		if shouldSyncClients then
 			tickAccum = 0
+		end
+
+		-- Sector 2 Signal Node Alignment Grid monitor (auto-abort if downed or timed out)
+		for _, d in pairs(dishes) do
+			if d.OccupiedBy and not d.Completed then
+				local p = d.OccupiedBy
+				if not p.Character or not isPlayerAlive(p) then
+					endDishSession(d)
+				elseif now >= d.CycleEndsAt then
+					sendToast(p, "SIGNAL ALIGNMENT TIMED OUT — CYCLE RESET!", Color3.fromRGB(255, 95, 70))
+					endDishSession(d)
+				end
+			end
 		end
 
 		for _, t in pairs(turbines) do

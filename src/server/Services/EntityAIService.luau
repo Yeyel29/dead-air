@@ -55,10 +55,19 @@ function EntityAIService.SetOnLineEaterEruptionCallback(cb: () -> ())
 end
 
 local SECTOR2_WAYPOINTS = {
-	Vector3.new(80 - 12, 3.8, 128),
-	Vector3.new(80 + 12, 3.8, 128),
-	Vector3.new(80 + 12, 3.8, 152),
-	Vector3.new(80 - 12, 3.8, 152),
+	-- Multi-room figure-8 patrol passing cleanly through Sector 2's wide doorways
+	Vector3.new(80, 3.8, 115),   -- Central Gallery South
+	Vector3.new(60, 3.8, 115),   -- West South Doorway
+	Vector3.new(44, 3.8, 115),   -- West Quarantine Storage
+	Vector3.new(44, 3.8, 130),   -- Chain-Link Security Gate
+	Vector3.new(44, 3.8, 147),   -- West Dish Cage (visible through mesh!)
+	Vector3.new(60, 3.8, 147),   -- West North Doorway
+	Vector3.new(80, 3.8, 147),   -- Central Gallery North
+	Vector3.new(100, 3.8, 147),  -- East North Doorway
+	Vector3.new(117, 3.8, 147),  -- East Deep-Array Courtyard
+	Vector3.new(117, 3.8, 130),  -- East Internal Divider Doorway
+	Vector3.new(117, 3.8, 115),  -- East Signal Archive
+	Vector3.new(100, 3.8, 115),  -- East South Doorway
 }
 
 local function spawnLineEaterArcVFX(originPos: Vector3)
@@ -302,12 +311,37 @@ local function moveEntityToward(model: Model, targetPos: Vector3, speed: number,
 	end
 	local dir = diff.Unit
 	local step = math.min(dist, speed * dt)
+
+	-- Wall-slide obstacle avoidance so entities smoothly funnel through doorways instead of clipping walls
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore: { Instance } = { model }
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.Character then
+			table.insert(ignore, p.Character)
+		end
+	end
+	rayParams.FilterDescendantsInstances = ignore
+	local hit = workspace:Raycast(cur + Vector3.new(0, 1.0, 0), dir * (step + 1.5), rayParams)
+	if hit and hit.Instance.CanCollide then
+		local n = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
+		if n.Magnitude > 0.05 then
+			n = n.Unit
+			local slide = dir - n * dir:Dot(n)
+			if slide.Magnitude > 0.05 then
+				dir = slide.Unit
+			else
+				dir = Vector3.new(-n.Z, 0, n.X)
+			end
+		end
+	end
+
 	local rawNext = cur + dir * step
-	-- Strictly clamp Sector 2 entities inside interior hall bounds; look ahead along dir so lookAt never gets NaN!
+	-- Clamp inside expanded Sector 2 multi-room wing bounds; look ahead along dir so lookAt never gets NaN!
 	local nextPos = Vector3.new(
-		math.clamp(rawNext.X, 62, 98),
+		math.clamp(rawNext.X, 28, 132),
 		cur.Y,
-		math.clamp(rawNext.Z, 120, 160)
+		math.clamp(rawNext.Z, 104, 156)
 	)
 	model:PivotTo(CFrame.lookAt(nextPos, nextPos + dir * 2))
 end
@@ -420,11 +454,11 @@ end
 
 local function pickDarkPhaseFlankPos(currentPos: Vector3): Vector3
 	local angle = math.rad(math.random(0, 359))
-	local dist = math.random(10, 14)
+	local dist = math.random(10, 15)
 	return Vector3.new(
-		math.clamp(currentPos.X + math.cos(angle) * dist, 63, 97),
+		math.clamp(currentPos.X + math.cos(angle) * dist, 29, 131),
 		currentPos.Y,
-		math.clamp(currentPos.Z + math.sin(angle) * dist, 121, 159)
+		math.clamp(currentPos.Z + math.sin(angle) * dist, 105, 155)
 	)
 end
 

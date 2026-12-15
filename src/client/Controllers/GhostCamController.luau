@@ -42,7 +42,7 @@ local downedVignette: Frame
 local surgeFlash: Frame
 local downedCC: ColorCorrectionEffect
 local downedFrame: Frame
-local bleedFill: Frame
+local bleedBar: RetroTheme.SegmentedBarHandle
 local bleedText: TextLabel
 local defibBtn: TextButton
 local defibFill: Frame
@@ -171,20 +171,7 @@ local function buildUI()
 
 	bleedText = RetroTheme.MakeHeaderBar(downedFrame, "DOWNED // BLEEDING OUT", RetroTheme.Colors.Danger, "CRITICAL")
 
-	local bleedBg = Instance.new("Frame")
-	bleedBg.Position = UDim2.fromOffset(14, 42)
-	bleedBg.Size = UDim2.new(1, -28, 0, 14)
-	bleedBg.BackgroundColor3 = RetroTheme.Colors.CRTScreenBg
-	bleedBg.BorderSizePixel = 0
-	bleedBg.Parent = downedFrame
-	RetroTheme.MakeCorner(bleedBg, 3)
-
-	bleedFill = Instance.new("Frame")
-	bleedFill.Size = UDim2.fromScale(1, 1)
-	bleedFill.BackgroundColor3 = RetroTheme.Colors.Danger
-	bleedFill.BorderSizePixel = 0
-	bleedFill.Parent = bleedBg
-	RetroTheme.MakeCorner(bleedFill, 3)
+	bleedBar = RetroTheme.MakeSegmentedBar(downedFrame, UDim2.fromOffset(14, 42), UDim2.new(1, -28, 0, 14), 12, RetroTheme.Colors.Danger)
 
 	defibBtn = Instance.new("TextButton")
 	defibBtn.Position = UDim2.fromOffset(14, 66)
@@ -570,7 +557,7 @@ function GhostCamController.Start()
 			local rem = math.max(0, bleedoutEndsAt - now)
 			local urgency = 1 - math.clamp(rem / bleedoutTotal, 0, 1)
 			bleedText.Text = string.format("DOWNED // BLEEDING OUT (%.1fs)", rem)
-			bleedFill.Size = UDim2.fromScale(math.clamp(rem / bleedoutTotal, 0, 1), 1)
+			bleedBar.SetFraction(rem / bleedoutTotal, RetroTheme.Colors.Danger)
 
 			local beatSpeed = 3.2 + urgency * 5.0
 			local pulse = (math.sin(now * beatSpeed) * 0.5 + 0.5)

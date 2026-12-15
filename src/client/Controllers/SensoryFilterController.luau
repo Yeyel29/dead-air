@@ -36,8 +36,7 @@ local roleTitleLabel: TextLabel
 local roleRightReadout: TextLabel?
 local statusLed: Frame
 local statusLabel: TextLabel
-local heatBarFill: Frame
-local heatBarFrame: Frame
+local heatBar: RetroTheme.SegmentedBarHandle
 local switchBarFill: Frame
 local switchBarFrame: Frame
 local hotSwapRow: Frame
@@ -196,23 +195,9 @@ local function buildDiegeticHUD()
 	statusLabel.Text = "STANDBY"
 	statusLabel.Parent = rigPanel
 
-	-- Optic UV Heat Gauge
-	heatBarFrame = Instance.new("Frame")
-	heatBarFrame.Position = UDim2.fromOffset(12, 60)
-	heatBarFrame.Size = UDim2.new(1, -24, 0, 10)
-	heatBarFrame.BackgroundColor3 = RetroTheme.Colors.CRTScreenBg
-	heatBarFrame.BorderSizePixel = 0
-	heatBarFrame.Visible = false
-	heatBarFrame.Parent = rigPanel
-	RetroTheme.MakeCorner(heatBarFrame, 3)
-	RetroTheme.MakeStroke(heatBarFrame, RetroTheme.Colors.SlotBorder, 1, 0.35)
-
-	heatBarFill = Instance.new("Frame")
-	heatBarFill.Size = UDim2.fromScale(0, 1)
-	heatBarFill.BackgroundColor3 = RetroTheme.Colors.Violet
-	heatBarFill.BorderSizePixel = 0
-	heatBarFill.Parent = heatBarFrame
-	RetroTheme.MakeCorner(heatBarFill, 3)
+	-- Optic UV Segmented Heat Gauge (Photo-8 tactical segmented bar)
+	heatBar = RetroTheme.MakeSegmentedBar(rigPanel, UDim2.fromOffset(12, 58), UDim2.new(1, -24, 0, 12), 12, RetroTheme.Colors.Violet)
+	heatBar.Container.Visible = false
 
 	-- Analog Hot-Swap 1.5s Relay Lockout Bar
 	switchBarFrame = Instance.new("Frame")
@@ -387,11 +372,11 @@ local function refreshFromAttributes()
 		statusLabel.TextColor3 = RetroTheme.Colors.Teal
 	end
 
-	heatBarFrame.Visible = (effective == "Optic") and not isSwitching
-	heatBarFill.Size = UDim2.fromScale(math.clamp(heat / 100, 0, 1), 1)
-	heatBarFill.BackgroundColor3 = if isOverheated or heat >= 85
-		then RetroTheme.Colors.Danger
-		else RetroTheme.Colors.Violet
+	heatBar.Container.Visible = (effective == "Optic") and not isSwitching
+	heatBar.SetFraction(
+		heat / 100,
+		if isOverheated or heat >= 85 then RetroTheme.Colors.Danger else RetroTheme.Colors.Violet
+	)
 
 	local showHotSwap = (activeRole == "HotSwap")
 	local showUVBtn = (effective == "Optic") and not isSwitching

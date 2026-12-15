@@ -14,27 +14,29 @@ local SoundServiceController = require(script.Parent.Parent.Controllers.SoundSer
 local RetroTheme = {}
 
 RetroTheme.Colors = {
-	ChassisBg = Color3.fromRGB(11, 17, 16),
-	ChassisHeader = Color3.fromRGB(16, 26, 24),
-	CRTScreenBg = Color3.fromRGB(6, 13, 11),
-	SlotBg = Color3.fromRGB(19, 30, 28),
-	SlotHover = Color3.fromRGB(30, 48, 44),
-	SlotActive = Color3.fromRGB(46, 86, 74),
-	SlotBorder = Color3.fromRGB(58, 102, 92),
-	BorderBright = Color3.fromRGB(108, 212, 188),
-	TextPrimary = Color3.fromRGB(224, 242, 235),
-	TextMuted = Color3.fromRGB(148, 182, 172),
-	Teal = Color3.fromRGB(108, 224, 196),
-	Amber = Color3.fromRGB(242, 176, 62),
-	AmberBg = Color3.fromRGB(44, 32, 14),
-	AmberHover = Color3.fromRGB(66, 48, 20),
+	ChassisBg = Color3.fromRGB(12, 21, 30),
+	ChassisHeader = Color3.fromRGB(17, 32, 46),
+	CRTScreenBg = Color3.fromRGB(7, 16, 26),
+	SlotBg = Color3.fromRGB(20, 38, 54),
+	SlotHover = Color3.fromRGB(30, 62, 86),
+	SlotActive = Color3.fromRGB(32, 96, 118),
+	SlotBorder = Color3.fromRGB(62, 148, 188),
+	BorderBright = Color3.fromRGB(108, 220, 244),
+	TextPrimary = Color3.fromRGB(228, 244, 252),
+	TextMuted = Color3.fromRGB(146, 184, 204),
+	Teal = Color3.fromRGB(84, 210, 236),
+	InfoBg = Color3.fromRGB(18, 56, 82),
+	InfoHover = Color3.fromRGB(28, 82, 118),
+	Amber = Color3.fromRGB(246, 178, 46),
+	AmberBg = Color3.fromRGB(50, 36, 14),
+	AmberHover = Color3.fromRGB(76, 54, 20),
 	Violet = Color3.fromRGB(186, 136, 255),
 	VioletBg = Color3.fromRGB(42, 28, 66),
 	VioletHover = Color3.fromRGB(62, 42, 94),
-	Danger = Color3.fromRGB(242, 86, 72),
-	DangerBg = Color3.fromRGB(58, 20, 18),
-	DangerHover = Color3.fromRGB(84, 28, 26),
-	Success = Color3.fromRGB(88, 236, 168),
+	Danger = Color3.fromRGB(244, 84, 74),
+	DangerBg = Color3.fromRGB(62, 20, 20),
+	DangerHover = Color3.fromRGB(92, 28, 28),
+	Success = Color3.fromRGB(84, 236, 168),
 }
 
 RetroTheme.Font = Enum.Font.Code
@@ -170,10 +172,10 @@ function RetroTheme.CloseOtherModals(exceptId: string)
 	end
 end
 
--- Styled 1970s matte steel instrumentation chassis
+-- Styled 1974 Tactical Industrial Hybrid chassis (Photo-8 beveled slate frame + 4 amber corner/edge clasps)
 function RetroTheme.StylePanel(frame: Frame, accentColor: Color3?, radius: number?): UIStroke
 	frame.BackgroundColor3 = RetroTheme.Colors.ChassisBg
-	frame.BackgroundTransparency = 0.06
+	frame.BackgroundTransparency = 0.05
 	frame.BorderSizePixel = 0
 	RetroTheme.MakeCorner(frame, radius or 6)
 	trackThemed(frame, "Panel")
@@ -182,15 +184,109 @@ function RetroTheme.StylePanel(frame: Frame, accentColor: Color3?, radius: numbe
 	grad.Rotation = 90
 	grad.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(215, 222, 220)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 216, 228)),
 	})
 	grad.Parent = frame
 
-	local stroke = RetroTheme.MakeStroke(frame, accentColor or RetroTheme.Colors.SlotBorder, 1.8)
+	local stroke = RetroTheme.MakeStroke(frame, accentColor or RetroTheme.Colors.SlotBorder, 2.0)
 	if not accentColor or accentColor == RetroTheme.Colors.SlotBorder then
 		trackThemed(stroke, "PanelStroke")
 	end
+
+	-- Signature Photo-8 Tactical Amber Edge Clasps (top/bottom horizontal + left/right side tabs)
+	local claspCol = RetroTheme.Colors.Amber
+	local claspSpecs = {
+		{ Name = "ClaspTop", Anchor = Vector2.new(0.5, 0), Pos = UDim2.new(0.5, 0, 0, -2), Sz = UDim2.fromOffset(38, 3) },
+		{ Name = "ClaspBot", Anchor = Vector2.new(0.5, 1), Pos = UDim2.new(0.5, 0, 1, 2), Sz = UDim2.fromOffset(38, 3) },
+		{ Name = "ClaspLeft", Anchor = Vector2.new(0, 0.5), Pos = UDim2.new(0, -2, 0.5, 0), Sz = UDim2.fromOffset(3, 24) },
+		{ Name = "ClaspRight", Anchor = Vector2.new(1, 0.5), Pos = UDim2.new(1, 2, 0.5, 0), Sz = UDim2.fromOffset(3, 24) },
+	}
+	for _, spec in ipairs(claspSpecs) do
+		if not frame:FindFirstChild(spec.Name) then
+			local c = Instance.new("Frame")
+			c.Name = spec.Name
+			c.AnchorPoint = spec.Anchor
+			c.Position = spec.Pos
+			c.Size = spec.Sz
+			c.BackgroundColor3 = claspCol
+			c.BorderSizePixel = 0
+			c.ZIndex = 9
+			c.Parent = frame
+			RetroTheme.MakeCorner(c, 1)
+		end
+	end
+
 	return stroke
+end
+
+-- Reusable Photo-8 Segmented Tactical Progress / Heat / Bleedout Meter
+export type SegmentedBarHandle = {
+	Container: Frame,
+	SetFraction: (frac: number, overrideColor: Color3?) -> (),
+}
+
+function RetroTheme.MakeSegmentedBar(
+	parent: Instance,
+	pos: UDim2,
+	size: UDim2,
+	numSegments: number?,
+	defaultColor: Color3?
+): SegmentedBarHandle
+	local count = math.clamp(numSegments or 10, 4, 20)
+	local baseFill = defaultColor or RetroTheme.Colors.Teal
+
+	local holder = Instance.new("Frame")
+	holder.Name = "SegmentedBar"
+	holder.Position = pos
+	holder.Size = size
+	holder.BackgroundColor3 = RetroTheme.Colors.CRTScreenBg
+	holder.BorderSizePixel = 0
+	holder.Parent = parent
+	RetroTheme.MakeCorner(holder, 3)
+	RetroTheme.MakeStroke(holder, RetroTheme.Colors.SlotBorder, 1.2, 0.2)
+
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 3)
+	pad.PaddingRight = UDim.new(0, 3)
+	pad.PaddingTop = UDim.new(0, 2)
+	pad.PaddingBottom = UDim.new(0, 2)
+	pad.Parent = holder
+
+	local segs: { Frame } = {}
+	for i = 1, count do
+		local seg = Instance.new("Frame")
+		seg.Name = "Seg" .. i
+		seg.Position = UDim2.new((i - 1) / count, 1, 0, 0)
+		seg.Size = UDim2.new(1 / count, -2, 1, 0)
+		seg.BackgroundColor3 = Color3.fromRGB(22, 38, 50)
+		seg.BorderSizePixel = 0
+		seg.Parent = holder
+		RetroTheme.MakeCorner(seg, 2)
+		segs[i] = seg
+	end
+
+	local function setFraction(frac: number, overrideColor: Color3?)
+		local clamped = math.clamp(frac, 0, 1)
+		local litCount = math.floor(clamped * count + 0.001)
+		if clamped > 0.01 and litCount == 0 then
+			litCount = 1
+		end
+		local col = overrideColor or baseFill
+		for i, seg in ipairs(segs) do
+			if i <= litCount then
+				seg.BackgroundColor3 = col
+				seg.BackgroundTransparency = 0
+			else
+				seg.BackgroundColor3 = Color3.fromRGB(22, 38, 50)
+				seg.BackgroundTransparency = 0.25
+			end
+		end
+	end
+
+	return {
+		Container = holder,
+		SetFraction = setFraction,
+	}
 end
 
 -- Recessed CRT phosphor display well with subtle horizontal scanlines
@@ -291,42 +387,54 @@ function RetroTheme.MakeHeaderBar(
 	return titleLbl, rightLbl, led
 end
 
-export type ButtonVariant = "default" | "accent" | "danger" | "violet" | "success"
+export type ButtonVariant = "default" | "accent" | "danger" | "violet" | "success" | "info"
 
-local VARIANT_STYLES: { [ButtonVariant]: { Base: Color3, Hover: Color3, Stroke: Color3, Text: Color3 } } = {
+local VARIANT_STYLES: { [ButtonVariant]: { Base: Color3, Hover: Color3, Press: Color3, Stroke: Color3, Text: Color3 } } = {
 	default = {
 		Base = RetroTheme.Colors.SlotBg,
 		Hover = RetroTheme.Colors.SlotHover,
+		Press = Color3.fromRGB(14, 28, 42),
 		Stroke = RetroTheme.Colors.SlotBorder,
 		Text = RetroTheme.Colors.TextPrimary,
+	},
+	info = {
+		Base = RetroTheme.Colors.InfoBg,
+		Hover = RetroTheme.Colors.InfoHover,
+		Press = Color3.fromRGB(14, 42, 66),
+		Stroke = RetroTheme.Colors.Teal,
+		Text = Color3.fromRGB(224, 248, 255),
 	},
 	accent = {
 		Base = RetroTheme.Colors.AmberBg,
 		Hover = RetroTheme.Colors.AmberHover,
+		Press = Color3.fromRGB(36, 24, 10),
 		Stroke = RetroTheme.Colors.Amber,
-		Text = Color3.fromRGB(255, 224, 150),
+		Text = Color3.fromRGB(255, 228, 156),
 	},
 	danger = {
 		Base = RetroTheme.Colors.DangerBg,
 		Hover = RetroTheme.Colors.DangerHover,
+		Press = Color3.fromRGB(44, 14, 14),
 		Stroke = RetroTheme.Colors.Danger,
 		Text = Color3.fromRGB(255, 214, 208),
 	},
 	violet = {
 		Base = RetroTheme.Colors.VioletBg,
 		Hover = RetroTheme.Colors.VioletHover,
+		Press = Color3.fromRGB(30, 18, 48),
 		Stroke = RetroTheme.Colors.Violet,
 		Text = Color3.fromRGB(235, 218, 255),
 	},
 	success = {
 		Base = RetroTheme.Colors.SlotActive,
-		Hover = Color3.fromRGB(58, 108, 92),
+		Hover = Color3.fromRGB(44, 124, 138),
+		Press = Color3.fromRGB(22, 68, 82),
 		Stroke = RetroTheme.Colors.Success,
 		Text = Color3.fromRGB(238, 255, 246),
 	},
 }
 
--- Tactile 1974 console button with hover tween and optional mechanical click SFX
+-- Tactile 4-state industrial console button (Normal / Hover / Click / Top Bevel Highlight)
 function RetroTheme.StyleButton(btn: TextButton, variant: ButtonVariant?, silent: boolean?)
 	local style = VARIANT_STYLES[variant or "default"]
 	btn.AutoButtonColor = false
@@ -336,14 +444,32 @@ function RetroTheme.StyleButton(btn: TextButton, variant: ButtonVariant?, silent
 	btn.BorderSizePixel = 0
 
 	RetroTheme.MakeCorner(btn, 4)
-	RetroTheme.MakeStroke(btn, style.Stroke, 1.3, 0.2)
+	RetroTheme.MakeStroke(btn, style.Stroke, 1.5, 0.15)
 
-	local tweenInfo = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	-- Subtle top bevel sheen strip matching Photo-8 glossy tactile buttons
+	if not btn:FindFirstChild("TopSheen") then
+		local sheen = Instance.new("Frame")
+		sheen.Name = "TopSheen"
+		sheen.Position = UDim2.fromOffset(3, 1)
+		sheen.Size = UDim2.new(1, -6, 0, 2)
+		sheen.BackgroundColor3 = Color3.fromRGB(220, 245, 255)
+		sheen.BackgroundTransparency = 0.78
+		sheen.BorderSizePixel = 0
+		sheen.Parent = btn
+	end
+
+	local tweenInfo = TweenInfo.new(0.09, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	btn.MouseEnter:Connect(function()
 		TweenService:Create(btn, tweenInfo, { BackgroundColor3 = style.Hover }):Play()
 	end)
 	btn.MouseLeave:Connect(function()
 		TweenService:Create(btn, tweenInfo, { BackgroundColor3 = style.Base }):Play()
+	end)
+	btn.MouseButton1Down:Connect(function()
+		btn.BackgroundColor3 = style.Press
+	end)
+	btn.MouseButton1Up:Connect(function()
+		TweenService:Create(btn, tweenInfo, { BackgroundColor3 = style.Hover }):Play()
 	end)
 	if not silent then
 		btn.MouseButton1Click:Connect(function()
