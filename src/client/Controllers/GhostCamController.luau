@@ -1,8 +1,8 @@
 --!strict
--- Client-side Downed Bleed-Out, Solo Self-Defib, Entity Alert & Signal Ghost CCTV Controller (M1.3):
--- - Downed: 25s bleed-out bar + Solo [HOLD E / BUTTON] 2.0s Emergency Surge Self-Defib
--- - Signal Ghost: Cycles static Sector 1 CCTV cameras ([A]/[D] or buttons) + 1-word radio pings every 6.0s
--- - EntityAlert: Displays Line-Eater 15s Blackout & Signal Lost banners
+-- Client-side Downed Bleed-Out, Solo Self-Defib, Entity Alert & Signal Ghost CCTV Controller (M5 Polished):
+-- - Downed: bleed-out bar + crimson heartbeat vignette + Solo [HOLD E / BUTTON] 2.0s Self-Defib + SelfDefibSurge audio
+-- - Signal Ghost: Cycles Sector CCTV cameras ([A]/[D] or 44px buttons) + 1-word radio pings every 6.0s + RadioChirp audio
+-- - EntityAlert: Displays Line-Eater Blackout (LineEaterArc audio) & Lockdown Escape (LockdownAlarm loop) banners
 
 local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
@@ -15,6 +15,9 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local EntityTuning = require(Shared.Config.EntityTuning)
 local Remotes = require(Shared.Net.Remotes)
+
+local SoundServiceController = require(script.Parent.SoundServiceController)
+local RetroTheme = require(script.Parent.Parent.UI.RetroTheme)
 
 local GhostCamController = {}
 
@@ -44,8 +47,11 @@ local defibFill: Frame
 
 local ghostFrame: Frame
 local ghostCamLabel: TextLabel
+local ghostCamCountLbl: TextLabel?
 local ghostPingStatus: TextLabel
+local pingFrame: Frame
 local pingBanner: TextLabel
+local alertFrame: Frame
 local alertBanner: TextLabel
 
 local function collectCameras()
@@ -73,13 +79,20 @@ local function applyGhostCamera()
 		collectCameras()
 	end
 	if #ghostCameras == 0 then
+		ghostCamLabel.Text = "SIGNAL GHOST CCTV // NO FEED"
+		if ghostCamCountLbl then
+			ghostCamCountLbl.Text = "0/0"
+		end
 		return
 	end
 	currentCamIndex = ((currentCamIndex - 1) % #ghostCameras) + 1
 	local target = ghostCameras[currentCamIndex]
 	cam.CameraType = Enum.CameraType.Scriptable
 	cam.CFrame = target.CFrame
-	ghostCamLabel.Text = string.format("SIGNAL GHOST CCTV // %s (%d/%d)", tostring(target:GetAttribute("CamLabel") or target.Name), currentCamIndex, #ghostCameras)
+	ghostCamLabel.Text = "SIGNAL GHOST // " .. string.upper(tostring(target:GetAttribute("CamLabel") or target.Name))
+	if ghostCamCountLbl then
+		ghostCamCountLbl.Text = string.format("REC %d/%d", currentCamIndex, #ghostCameras)
+	end
 end
 
 local function buildUI()
@@ -89,8 +102,8 @@ local function buildUI()
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
 	gui.Parent = playerGui
+	RetroTheme.AttachResponsiveScale(gui)
 
-	-- Bleed-out crimson ColorCorrection + pulsing border vignette
 	local existingCC = Lighting:FindFirstChild("DeadAir_DownedCC")
 	if existingCC and existingCC:IsA("ColorCorrectionEffect") then
 		downedCC = existingCC
@@ -123,68 +136,54 @@ local function buildUI()
 	surgeFlash = Instance.new("Frame")
 	surgeFlash.Name = "SurgeFlash"
 	surgeFlash.Size = UDim2.fromScale(1, 1)
-	surgeFlash.BackgroundColor3 = Color3.fromRGB(120, 245, 225)
+	surgeFlash.BackgroundColor3 = RetroTheme.Colors.Teal
 	surgeFlash.BackgroundTransparency = 1
 	surgeFlash.ZIndex = 10
 	surgeFlash.Parent = gui
 
 	-- 1. Downed Overlay (Bottom-Center)
 	downedFrame = Instance.new("Frame")
+	downedFrame.Name = "DownedPanel"
 	downedFrame.AnchorPoint = Vector2.new(0.5, 1)
 	downedFrame.Position = UDim2.new(0.5, 0, 1, -110)
-	downedFrame.Size = UDim2.fromOffset(390, 108)
-	downedFrame.BackgroundColor3 = Color3.fromRGB(28, 10, 10)
-	downedFrame.BackgroundTransparency = 0.1
+	downedFrame.Size = UDim2.fromOffset(424, 126)
+	downedFrame.ZIndex = 4
 	downedFrame.Visible = false
 	downedFrame.Parent = gui
+	RetroTheme.StylePanel(downedFrame, RetroTheme.Colors.Danger, 7)
 
-	local dc = Instance.new("UICorner")
-	dc.CornerRadius = UDim.new(0, 6)
-	dc.Parent = downedFrame
-	local ds = Instance.new("UIStroke")
-	ds.Color = Color3.fromRGB(255, 85, 65)
-	ds.Thickness = 2
-	ds.Parent = downedFrame
-
-	bleedText = Instance.new("TextLabel")
-	bleedText.Position = UDim2.fromOffset(12, 8)
-	bleedText.Size = UDim2.new(1, -24, 0, 20)
-	bleedText.BackgroundTransparency = 1
-	bleedText.Font = Enum.Font.Code
-	bleedText.TextSize = 14
-	bleedText.TextColor3 = Color3.fromRGB(255, 120, 100)
-	bleedText.Text = "DOWNED — BLEEDING OUT (25.0s)"
-	bleedText.Parent = downedFrame
+	bleedText = RetroTheme.MakeHeaderBar(downedFrame, "DOWNED // BLEEDING OUT", RetroTheme.Colors.Danger, "CRITICAL")
 
 	local bleedBg = Instance.new("Frame")
-	bleedBg.Position = UDim2.fromOffset(12, 32)
-	bleedBg.Size = UDim2.new(1, -24, 0, 12)
-	bleedBg.BackgroundColor3 = Color3.fromRGB(48, 18, 18)
+	bleedBg.Position = UDim2.fromOffset(14, 42)
+	bleedBg.Size = UDim2.new(1, -28, 0, 14)
+	bleedBg.BackgroundColor3 = RetroTheme.Colors.CRTScreenBg
+	bleedBg.BorderSizePixel = 0
 	bleedBg.Parent = downedFrame
+	RetroTheme.MakeCorner(bleedBg, 3)
 
 	bleedFill = Instance.new("Frame")
 	bleedFill.Size = UDim2.fromScale(1, 1)
-	bleedFill.BackgroundColor3 = Color3.fromRGB(255, 80, 60)
+	bleedFill.BackgroundColor3 = RetroTheme.Colors.Danger
 	bleedFill.BorderSizePixel = 0
 	bleedFill.Parent = bleedBg
+	RetroTheme.MakeCorner(bleedFill, 3)
 
 	defibBtn = Instance.new("TextButton")
-	defibBtn.Position = UDim2.fromOffset(12, 54)
-	defibBtn.Size = UDim2.new(1, -24, 0, 42)
-	defibBtn.BackgroundColor3 = Color3.fromRGB(46, 36, 16)
-	defibBtn.Font = Enum.Font.Code
-	defibBtn.TextSize = 13
-	defibBtn.TextColor3 = Color3.fromRGB(255, 215, 105)
-	defibBtn.Text = "HOLD [E] OR PRESS HERE: EMERGENCY SURGE SELF-DEFIB (2.0s)"
-	defibBtn.AutoButtonColor = false
+	defibBtn.Position = UDim2.fromOffset(14, 66)
+	defibBtn.Size = UDim2.new(1, -28, 0, 46)
+	defibBtn.TextSize = 12
+	defibBtn.Text = "HOLD [E] OR PRESS: EMERGENCY SURGE SELF-DEFIB (2.0s)"
 	defibBtn.Parent = downedFrame
+	RetroTheme.StyleButton(defibBtn, "accent", true)
 
 	defibFill = Instance.new("Frame")
 	defibFill.Size = UDim2.fromScale(0, 1)
-	defibFill.BackgroundColor3 = Color3.fromRGB(95, 235, 175)
+	defibFill.BackgroundColor3 = RetroTheme.Colors.Success
 	defibFill.BackgroundTransparency = 0.55
 	defibFill.BorderSizePixel = 0
 	defibFill.Parent = defibBtn
+	RetroTheme.MakeCorner(defibFill, 4)
 
 	defibBtn.InputBegan:Connect(function(input: InputObject)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -199,115 +198,109 @@ local function buildUI()
 
 	-- 2. Signal Ghost CCTV Overlay (Bottom-Center)
 	ghostFrame = Instance.new("Frame")
+	ghostFrame.Name = "SignalGhostPanel"
 	ghostFrame.AnchorPoint = Vector2.new(0.5, 1)
 	ghostFrame.Position = UDim2.new(0.5, 0, 1, -24)
-	ghostFrame.Size = UDim2.fromOffset(470, 114)
-	ghostFrame.BackgroundColor3 = Color3.fromRGB(10, 16, 18)
-	ghostFrame.BackgroundTransparency = 0.1
+	ghostFrame.Size = UDim2.fromOffset(496, 152)
+	ghostFrame.ZIndex = 4
 	ghostFrame.Visible = false
 	ghostFrame.Parent = gui
+	RetroTheme.StylePanel(ghostFrame, RetroTheme.Colors.Teal, 7)
 
-	local gc = Instance.new("UICorner")
-	gc.CornerRadius = UDim.new(0, 6)
-	gc.Parent = ghostFrame
-	local gs = Instance.new("UIStroke")
-	gs.Color = Color3.fromRGB(120, 215, 225)
-	gs.Thickness = 1.8
-	gs.Parent = ghostFrame
-
-	ghostCamLabel = Instance.new("TextLabel")
-	ghostCamLabel.Position = UDim2.fromOffset(12, 8)
-	ghostCamLabel.Size = UDim2.new(1, -24, 0, 20)
-	ghostCamLabel.BackgroundTransparency = 1
-	ghostCamLabel.Font = Enum.Font.Code
-	ghostCamLabel.TextSize = 13
-	ghostCamLabel.TextColor3 = Color3.fromRGB(130, 230, 240)
-	ghostCamLabel.Text = "SIGNAL GHOST CCTV // CAM 1"
-	ghostCamLabel.Parent = ghostFrame
+	ghostCamLabel, ghostCamCountLbl = RetroTheme.MakeHeaderBar(
+		ghostFrame,
+		"SIGNAL GHOST // CAM 1",
+		RetroTheme.Colors.Teal,
+		"REC 1/1"
+	)
 
 	local prevBtn = Instance.new("TextButton")
-	prevBtn.Position = UDim2.fromOffset(12, 34)
-	prevBtn.Size = UDim2.fromOffset(105, 28)
-	prevBtn.BackgroundColor3 = Color3.fromRGB(22, 34, 38)
-	prevBtn.Font = Enum.Font.Code
+	prevBtn.Position = UDim2.fromOffset(12, 42)
+	prevBtn.Size = UDim2.fromOffset(118, 44)
 	prevBtn.TextSize = 12
-	prevBtn.TextColor3 = Color3.fromRGB(215, 235, 240)
 	prevBtn.Text = "< [A] PREV"
 	prevBtn.Parent = ghostFrame
+	RetroTheme.StyleButton(prevBtn, "default", false)
 	prevBtn.MouseButton1Click:Connect(function()
 		currentCamIndex -= 1
 		applyGhostCamera()
 	end)
 
 	local nextBtn = Instance.new("TextButton")
-	nextBtn.Position = UDim2.new(1, -117, 0, 34)
-	nextBtn.Size = UDim2.fromOffset(105, 28)
-	nextBtn.BackgroundColor3 = Color3.fromRGB(22, 34, 38)
-	nextBtn.Font = Enum.Font.Code
+	nextBtn.Position = UDim2.new(1, -130, 0, 42)
+	nextBtn.Size = UDim2.fromOffset(118, 44)
 	nextBtn.TextSize = 12
-	nextBtn.TextColor3 = Color3.fromRGB(215, 235, 240)
 	nextBtn.Text = "NEXT [D] >"
 	nextBtn.Parent = ghostFrame
+	RetroTheme.StyleButton(nextBtn, "default", false)
 	nextBtn.MouseButton1Click:Connect(function()
 		currentCamIndex += 1
 		applyGhostCamera()
 	end)
 
 	ghostPingStatus = Instance.new("TextLabel")
-	ghostPingStatus.Position = UDim2.fromOffset(122, 34)
-	ghostPingStatus.Size = UDim2.new(1, -244, 0, 28)
+	ghostPingStatus.Position = UDim2.fromOffset(136, 42)
+	ghostPingStatus.Size = UDim2.new(1, -272, 0, 44)
 	ghostPingStatus.BackgroundTransparency = 1
-	ghostPingStatus.Font = Enum.Font.Code
+	ghostPingStatus.Font = RetroTheme.Font
 	ghostPingStatus.TextSize = 11
-	ghostPingStatus.TextColor3 = Color3.fromRGB(245, 190, 75)
+	ghostPingStatus.TextColor3 = RetroTheme.Colors.Amber
 	ghostPingStatus.Text = "1-WORD RADIO PING READY"
 	ghostPingStatus.Parent = ghostFrame
 
-	-- 4 one-word radio ping buttons ("LEFT", "FAKE", "POWER", "RUN")
 	local ghostPingRemote = Remotes.GetEvent(Remotes.EventNames.GhostPingRequested)
 	for i, word in ipairs(EntityTuning.SignalGhost.PingWords) do
 		local wBtn = Instance.new("TextButton")
-		wBtn.Position = UDim2.new((i - 1) * 0.25, 10, 0, 72)
-		wBtn.Size = UDim2.new(0.25, -16, 0, 32)
-		wBtn.BackgroundColor3 = Color3.fromRGB(30, 44, 48)
-		wBtn.Font = Enum.Font.Code
+		wBtn.Position = UDim2.new((i - 1) * 0.25, 12, 0, 96)
+		wBtn.Size = UDim2.new(0.25, -18, 0, 44)
 		wBtn.TextSize = 13
-		wBtn.TextColor3 = Color3.fromRGB(255, 215, 110)
 		wBtn.Text = word
 		wBtn.Parent = ghostFrame
+		RetroTheme.StyleButton(wBtn, "accent", true)
 		wBtn.MouseButton1Click:Connect(function()
 			if os.clock() >= ghostPingCooldownEndsAt then
 				ghostPingCooldownEndsAt = os.clock() + EntityTuning.SignalGhost.PingCooldownSeconds
+				SoundServiceController.Play2D("RadioChirp")
 				ghostPingRemote:FireServer(word)
 			end
 		end)
 	end
 
 	-- 3. Incoming Signal Ghost 1-Word Ping Banner (Center-Top)
-	pingBanner = Instance.new("TextLabel")
-	pingBanner.AnchorPoint = Vector2.new(0.5, 0)
-	pingBanner.Position = UDim2.new(0.5, 0, 0, 120)
-	pingBanner.Size = UDim2.fromOffset(360, 40)
-	pingBanner.BackgroundColor3 = Color3.fromRGB(16, 28, 34)
-	pingBanner.BackgroundTransparency = 0.15
-	pingBanner.Font = Enum.Font.Code
-	pingBanner.TextSize = 18
-	pingBanner.TextColor3 = Color3.fromRGB(130, 235, 255)
-	pingBanner.Visible = false
-	pingBanner.Parent = gui
+	pingFrame = Instance.new("Frame")
+	pingFrame.AnchorPoint = Vector2.new(0.5, 0)
+	pingFrame.Position = UDim2.new(0.5, 0, 0, 126)
+	pingFrame.Size = UDim2.fromOffset(400, 42)
+	pingFrame.Visible = false
+	pingFrame.Parent = gui
+	RetroTheme.StylePanel(pingFrame, RetroTheme.Colors.Teal, 5)
 
-	-- 4. Entity Alert Banner (Line-Eater Blackout / Signal Lost)
+	pingBanner = Instance.new("TextLabel")
+	pingBanner.Size = UDim2.fromScale(1, 1)
+	pingBanner.BackgroundTransparency = 1
+	pingBanner.Font = RetroTheme.Font
+	pingBanner.TextSize = 16
+	pingBanner.TextColor3 = RetroTheme.Colors.Teal
+	pingBanner.Text = ""
+	pingBanner.Parent = pingFrame
+
+	-- 4. Entity Alert Banner (Line-Eater Blackout / Signal Lost / Lockdown)
+	alertFrame = Instance.new("Frame")
+	alertFrame.AnchorPoint = Vector2.new(0.5, 0)
+	alertFrame.Position = UDim2.new(0.5, 0, 0, 174)
+	alertFrame.Size = UDim2.fromOffset(540, 42)
+	alertFrame.Visible = false
+	alertFrame.Parent = gui
+	RetroTheme.StylePanel(alertFrame, RetroTheme.Colors.Danger, 5)
+
 	alertBanner = Instance.new("TextLabel")
-	alertBanner.AnchorPoint = Vector2.new(0.5, 0)
-	alertBanner.Position = UDim2.new(0.5, 0, 0, 168)
-	alertBanner.Size = UDim2.fromOffset(500, 38)
-	alertBanner.BackgroundColor3 = Color3.fromRGB(36, 10, 10)
-	alertBanner.BackgroundTransparency = 0.12
-	alertBanner.Font = Enum.Font.Code
-	alertBanner.TextSize = 15
-	alertBanner.TextColor3 = Color3.fromRGB(255, 110, 80)
-	alertBanner.Visible = false
-	alertBanner.Parent = gui
+	alertBanner.Size = UDim2.fromScale(1, 1)
+	alertBanner.BackgroundTransparency = 1
+	alertBanner.Font = RetroTheme.Font
+	alertBanner.TextSize = 14
+	alertBanner.TextColor3 = RetroTheme.Colors.Danger
+	alertBanner.Text = ""
+	alertBanner.Parent = alertFrame
 end
 
 local pingToken = 0
@@ -339,10 +332,11 @@ function GhostCamController.Start()
 		downedVignette.Visible = (myStatus == "Downed")
 		downedCC.Enabled = (myStatus == "Downed")
 		defibBtn.Visible = (myStatus == "Downed") and selfDefibAvailable
+		downedFrame.Size = UDim2.fromOffset(424, if defibBtn.Visible then 126 else 72)
 		ghostFrame.Visible = (myStatus == "SignalGhost")
 
-		-- Electric surge flash when reviving from Downed
 		if prevStatus == "Downed" and myStatus == "Alive" then
+			SoundServiceController.Play2D("SelfDefibSurge")
 			surgeFlash.BackgroundTransparency = 0.25
 			TweenService:Create(surgeFlash, TweenInfo.new(0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 				BackgroundTransparency = 1,
@@ -356,13 +350,14 @@ function GhostCamController.Start()
 		if typeof(data) ~= "table" then
 			return
 		end
+		SoundServiceController.Play2D("RadioChirp")
 		pingToken += 1
 		local myToken = pingToken
-		pingBanner.Text = string.format(" [GHOST STATIC // %s]: \"%s\" ", string.upper(tostring(data.Sender or "GHOST")), tostring(data.Word or ""))
-		pingBanner.Visible = true
+		pingBanner.Text = string.format("[GHOST STATIC // %s]: \"%s\"", string.upper(tostring(data.Sender or "GHOST")), tostring(data.Word or ""))
+		pingFrame.Visible = true
 		task.delay(3.0, function()
 			if pingToken == myToken then
-				pingBanner.Visible = false
+				pingFrame.Visible = false
 			end
 		end)
 	end)
@@ -372,19 +367,30 @@ function GhostCamController.Start()
 		if typeof(data) ~= "table" then
 			return
 		end
+		local msg = tostring(data.Message or "SIGNAL ALERT")
+		local upper = string.upper(msg)
+
+		if string.find(upper, "LINE-EATER") or string.find(upper, "BLACKOUT") or string.find(upper, "ARC") then
+			SoundServiceController.Play2D("LineEaterArc")
+		elseif string.find(upper, "LOCKDOWN") or string.find(upper, "PURGE COMPLETE") then
+			SoundServiceController.SetLoopActive("LockdownAlarm", true)
+			task.delay(22, function()
+				SoundServiceController.SetLoopActive("LockdownAlarm", false)
+			end)
+		end
+
 		alertToken += 1
 		local myToken = alertToken
-		alertBanner.Text = "  " .. tostring(data.Message or "SIGNAL ALERT") .. "  "
-		alertBanner.Visible = true
+		alertBanner.Text = msg
+		alertFrame.Visible = true
 		task.delay(4.5, function()
 			if alertToken == myToken then
-				alertBanner.Visible = false
+				alertFrame.Visible = false
 			end
 		end)
 	end)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		-- Never let ProximityPrompt or HUD swallow [E] during Solo Self-Defib
 		if myStatus == "Downed" and selfDefibAvailable and input.KeyCode == Enum.KeyCode.E then
 			holdingDefib = true
 			return
@@ -394,9 +400,11 @@ function GhostCamController.Start()
 		end
 		if myStatus == "SignalGhost" then
 			if input.KeyCode == Enum.KeyCode.A or input.KeyCode == Enum.KeyCode.Left then
+				SoundServiceController.Play2D("UIButtonClick", 0.7)
 				currentCamIndex -= 1
 				applyGhostCamera()
 			elseif input.KeyCode == Enum.KeyCode.D or input.KeyCode == Enum.KeyCode.Right then
+				SoundServiceController.Play2D("UIButtonClick", 0.7)
 				currentCamIndex += 1
 				applyGhostCamera()
 			end
@@ -414,10 +422,9 @@ function GhostCamController.Start()
 		if myStatus == "Downed" then
 			local rem = math.max(0, bleedoutEndsAt - now)
 			local urgency = 1 - math.clamp(rem / bleedoutTotal, 0, 1)
-			bleedText.Text = string.format("DOWNED — BLEEDING OUT (%.1fs)", rem)
+			bleedText.Text = string.format("DOWNED // BLEEDING OUT (%.1fs)", rem)
 			bleedFill.Size = UDim2.fromScale(math.clamp(rem / bleedoutTotal, 0, 1), 1)
 
-			-- Heartbeat crimson vignette & camera FOV throb that accelerates as bleed-out nears 0s
 			local beatSpeed = 3.2 + urgency * 5.0
 			local pulse = (math.sin(now * beatSpeed) * 0.5 + 0.5)
 			downedVignette.BackgroundTransparency = 0.88 - (urgency * 0.22) - (pulse * 0.14)
@@ -437,9 +444,11 @@ function GhostCamController.Start()
 		elseif myStatus == "SignalGhost" then
 			local cd = ghostPingCooldownEndsAt - now
 			if cd > 0 then
-				ghostPingStatus.Text = string.format("RADIO PING COOLDOWN: %.1fs", cd)
+				ghostPingStatus.Text = string.format("PING COOLDOWN: %.1fs", cd)
+				ghostPingStatus.TextColor3 = RetroTheme.Colors.TextMuted
 			else
 				ghostPingStatus.Text = "1-WORD RADIO PING READY"
+				ghostPingStatus.TextColor3 = RetroTheme.Colors.Amber
 			end
 		end
 	end)

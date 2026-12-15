@@ -1,10 +1,11 @@
 --!strict
--- Client-side Diegetic Panic Task UI (M1.2):
--- - Top-Left Sector 1 Objective Checklist (clear of Roblox topbar & PlayerList)
--- - Family A: 1970s Horizontal Heavy-Tilt Balance Beam CRT Oscilloscope (PC A/D or Left/Right + Mobile Left/Right tilt pedals)
--- - Family B: 2.5s Cross-Room Breaker Handshake / 3.8s Solo Capacitor countdown banner
--- - Cassette Log #1 subtitle strip & status toasts
+-- Client-side Diegetic Panic Task UI (M5 Polished):
+-- - Top-Left Dynamic Sector 1/2/3 Objective Checklist (updates live by player sector)
+-- - Family A: 1970s Horizontal Heavy-Tilt Balance Beam CRT Oscilloscope (PC A/D + Mobile 44px tilt pedals)
+-- - Family B: 2.5s Cross-Room Breaker Handshake / 3.8s Solo Capacitor countdown banner + BreakerPrimeWhine audio
+-- - Cassette Log subtitle strip & status toasts with audio cues
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -13,21 +14,30 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = require(Shared.Net.Remotes)
 
+local SoundServiceController = require(script.Parent.SoundServiceController)
+local RetroTheme = require(script.Parent.Parent.UI.RetroTheme)
+
 local DiegeticTaskUI = {}
 
 local localPlayer = Players.LocalPlayer
 local started = false
 
 local screenGui: ScreenGui
-local objTurbinesLbl: TextLabel
-local objRelaysLbl: TextLabel
-local objBreakerLbl: TextLabel
-local objReelLbl: TextLabel
+local objHeaderLbl: TextLabel
+local objSectorBadge: TextLabel?
+local objRows: { TextLabel } = {}
+
+-- Cached Sector 1 progress from server ObjectiveSync
+local s1TurbinesDone, s1TurbinesTotal = 0, 2
+local s1RelaysDone, s1RelaysTotal = 0, 2
+local s1BreakerDone = false
+local reelsDone, reelsTotal = 0, 1
+local lastSectorCheck = 0
 
 -- Horizontal Heavy-Tilt Balance Beam CRT UI
 local oscPanel: Frame
 local oscTitle: TextLabel
-local oscTelemetryLbl: TextLabel
+local oscTelemetryLbl: TextLabel?
 local beamPivot: Frame
 local beamSafeZone: Frame
 local beamBall: Frame
@@ -44,6 +54,7 @@ local heldRight = false
 local touchLeft = false
 local touchRight = false
 local lastSentDir = 0
+local lastCheckpoint = 0
 
 -- Handshake Banner UI
 local handshakeFrame: Frame
@@ -53,22 +64,96 @@ local handshakeEndsAt = 0
 local handshakeDuration = 2.5
 
 -- Toast & Cassette Subtitle UI
+local toastFrame: Frame
 local toastLabel: TextLabel
 local cassetteFrame: Frame
 local cassetteHeader: TextLabel
 local cassetteBody: TextLabel
 
-local function makeCorner(parent: Instance, radius: number)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, radius)
-	c.Parent = parent
+local function countTaggedCompleted(tag: string): (number, number)
+	local done, total = 0, 0
+	for _, inst in ipairs(CollectionService:GetTagged(tag)) do
+		total += 1
+		if inst:GetAttribute("Completed") == true then
+			done += 1
+		end
+	end
+	return done, total
 end
 
-local function makeStroke(parent: Instance, color: Color3, thickness: number)
-	local s = Instance.new("UIStroke")
-	s.Color = color
-	s.Thickness = thickness
-	s.Parent = parent
+local function getPlayerSector(): number
+	local char = localPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		local z = root.Position.Z
+		if z > 168 then
+			return 3
+		elseif z > 88 then
+			return 2
+		end
+	end
+	return 1
+end
+
+local function refreshObjectiveChecklist()
+	local sector = getPlayerSector()
+	if sector == 1 then
+		objHeaderLbl.Text = "SECTOR 1 // HYDRO-INTAKE"
+		if objSectorBadge then
+			objSectorBadge.Text = "S-01"
+		end
+		objRows[1].Text = string.format("[%s] Stabilize Turbines (%d/%d)", if s1TurbinesDone >= s1TurbinesTotal then "X" else " ", s1TurbinesDone, s1TurbinesTotal)
+		objRows[1].TextColor3 = if s1TurbinesDone >= s1TurbinesTotal then RetroTheme.Colors.Success else RetroTheme.Colors.TextPrimary
+
+		objRows[2].Text = string.format("[%s] Clamp Surge Relays (%d/%d)", if s1RelaysDone >= s1RelaysTotal then "X" else " ", s1RelaysDone, s1RelaysTotal)
+		objRows[2].TextColor3 = if s1RelaysDone >= s1RelaysTotal then RetroTheme.Colors.Success else RetroTheme.Colors.TextPrimary
+
+		objRows[3].Text = string.format("[%s] Breaker Handshake -> Airlock", if s1BreakerDone then "X" else " ")
+		objRows[3].TextColor3 = if s1BreakerDone then RetroTheme.Colors.Success else RetroTheme.Colors.TextPrimary
+
+		objRows[4].Text = string.format("[%s] Optional: Telemetry Reel (%d/%d)", if reelsDone >= reelsTotal then "X" else " ", reelsDone, reelsTotal)
+		objRows[4].TextColor3 = if reelsDone >= reelsTotal then RetroTheme.Colors.Success else RetroTheme.Colors.TextMuted
+	elseif sector == 2 then
+		local dishDone, dishTotal = countTaggedCompleted("RelayDish")
+		if dishTotal == 0 then
+			dishTotal = 2
+		end
+		objHeaderLbl.Text = "SECTOR 2 // RELAY ARRAY"
+		if objSectorBadge then
+			objSectorBadge.Text = "S-02"
+		end
+		objRows[1].Text = string.format("[%s] Align Relay Dishes (%d/%d)", if dishDone >= dishTotal then "X" else " ", dishDone, dishTotal)
+		objRows[1].TextColor3 = if dishDone >= dishTotal then RetroTheme.Colors.Success else RetroTheme.Colors.TextPrimary
+
+		objRows[2].Text = "[ ] Freeze Pale Static w/ UV [F]"
+		objRows[2].TextColor3 = RetroTheme.Colors.Violet
+
+		objRows[3].Text = "[ ] Scan Cantor Waveform [G]"
+		objRows[3].TextColor3 = RetroTheme.Colors.Teal
+
+		objRows[4].Text = string.format("[%s] Proceed to Airlock 2-3", if dishDone >= dishTotal then ">" else " ")
+		objRows[4].TextColor3 = if dishDone >= dishTotal then RetroTheme.Colors.Amber else RetroTheme.Colors.TextMuted
+	else
+		local bankDone, bankTotal = countTaggedCompleted("ServerBank")
+		if bankTotal == 0 then
+			bankTotal = 3
+		end
+		objHeaderLbl.Text = "SECTOR 3 // SERVER CORE"
+		if objSectorBadge then
+			objSectorBadge.Text = "S-03"
+		end
+		objRows[1].Text = string.format("[%s] Override Server Banks (%d/%d)", if bankDone >= bankTotal then "X" else " ", bankDone, bankTotal)
+		objRows[1].TextColor3 = if bankDone >= bankTotal then RetroTheme.Colors.Success else RetroTheme.Colors.TextPrimary
+
+		objRows[2].Text = string.format("[%s] Pull Elevator Ascent Lever", if bankDone >= bankTotal then ">" else " ")
+		objRows[2].TextColor3 = if bankDone >= bankTotal then RetroTheme.Colors.Amber else RetroTheme.Colors.TextPrimary
+
+		objRows[3].Text = "[ ] Escape Lockdown to Surface"
+		objRows[3].TextColor3 = RetroTheme.Colors.TextMuted
+
+		objRows[4].Text = string.format("[%s] Telemetry Reels Logged (%d)", if reelsDone > 0 then "X" else " ", reelsDone)
+		objRows[4].TextColor3 = RetroTheme.Colors.TextMuted
+	end
 end
 
 local function buildUI()
@@ -78,100 +163,70 @@ local function buildUI()
 	screenGui.Name = "DeadAir_TaskUI"
 	screenGui.ResetOnSpawn = false
 	screenGui.Parent = playerGui
+	RetroTheme.AttachResponsiveScale(screenGui)
 
-	-- 1. Top-Left Sector 1 Objective Checklist (positioned cleanly below Roblox topbar, zero PlayerList overlap!)
+	-- 1. Top-Left Dynamic Sector Objective Checklist
 	local objPanel = Instance.new("Frame")
+	objPanel.Name = "ObjectivePanel"
 	objPanel.AnchorPoint = Vector2.new(0, 0)
 	objPanel.Position = UDim2.new(0, 18, 0, 62)
-	objPanel.Size = UDim2.fromOffset(275, 118)
-	objPanel.BackgroundColor3 = Color3.fromRGB(11, 17, 16)
-	objPanel.BackgroundTransparency = 0.18
+	objPanel.Size = UDim2.fromOffset(296, 126)
 	objPanel.Parent = screenGui
-	makeCorner(objPanel, 4)
-	makeStroke(objPanel, Color3.fromRGB(64, 108, 98), 1.5)
+	RetroTheme.StylePanel(objPanel, RetroTheme.Colors.SlotBorder, 6)
 
-	local header = Instance.new("TextLabel")
-	header.Position = UDim2.fromOffset(10, 6)
-	header.Size = UDim2.new(1, -20, 0, 18)
-	header.BackgroundTransparency = 1
-	header.Font = Enum.Font.Code
-	header.TextSize = 12
-	header.TextXAlignment = Enum.TextXAlignment.Left
-	header.TextColor3 = Color3.fromRGB(245, 175, 65)
-	header.Text = "SECTOR 1 // HYDRO-ELECTRIC INTAKE"
-	header.Parent = objPanel
+	objHeaderLbl, objSectorBadge = RetroTheme.MakeHeaderBar(
+		objPanel,
+		"SECTOR 1 // HYDRO-INTAKE",
+		RetroTheme.Colors.Amber,
+		"S-01"
+	)
 
-	local function makeObjRow(y: number, text: string): TextLabel
+	objRows = {}
+	for i = 1, 4 do
 		local lbl = Instance.new("TextLabel")
-		lbl.Position = UDim2.fromOffset(10, y)
-		lbl.Size = UDim2.new(1, -20, 0, 18)
+		lbl.Position = UDim2.fromOffset(12, 38 + (i - 1) * 20)
+		lbl.Size = UDim2.new(1, -24, 0, 18)
 		lbl.BackgroundTransparency = 1
-		lbl.Font = Enum.Font.Code
+		lbl.Font = RetroTheme.Font
 		lbl.TextSize = 12
 		lbl.TextXAlignment = Enum.TextXAlignment.Left
-		lbl.TextColor3 = Color3.fromRGB(190, 212, 205)
-		lbl.Text = text
+		lbl.TextColor3 = RetroTheme.Colors.TextPrimary
+		lbl.Text = ""
 		lbl.Parent = objPanel
-		return lbl
+		objRows[i] = lbl
 	end
-
-	objTurbinesLbl = makeObjRow(28, "[ ] Stabilize Hydro-Turbines (0/2)")
-	objRelaysLbl = makeObjRow(48, "[ ] Clamp Surge Relays (0/2)")
-	objBreakerLbl = makeObjRow(68, "[ ] Breaker Handshake -> Airlock 1-2")
-	objReelLbl = makeObjRow(90, "[ ] Optional: Telemetry Reel (0/1)")
-	objReelLbl.TextColor3 = Color3.fromRGB(130, 170, 162)
+	refreshObjectiveChecklist()
 
 	-- 2. Family A: 1970s Horizontal Heavy-Tilt Balance Beam CRT Console
 	oscPanel = Instance.new("Frame")
+	oscPanel.Name = "BalanceBeamCRT"
 	oscPanel.AnchorPoint = Vector2.new(0.5, 0.5)
-	oscPanel.Position = UDim2.fromScale(0.5, 0.52)
-	oscPanel.Size = UDim2.fromOffset(470, 306)
-	oscPanel.BackgroundColor3 = Color3.fromRGB(14, 19, 18)
-	oscPanel.BackgroundTransparency = 0.04
+	oscPanel.Position = UDim2.fromScale(0.5, 0.5)
+	oscPanel.Size = UDim2.fromOffset(484, 348)
 	oscPanel.Visible = false
 	oscPanel.Parent = screenGui
-	makeCorner(oscPanel, 8)
-	makeStroke(oscPanel, Color3.fromRGB(78, 132, 118), 2)
+	RetroTheme.StylePanel(oscPanel, RetroTheme.Colors.Teal, 7)
 
-	-- Header bar
-	oscTitle = Instance.new("TextLabel")
-	oscTitle.Position = UDim2.fromOffset(16, 10)
-	oscTitle.Size = UDim2.new(0.62, 0, 0, 22)
-	oscTitle.BackgroundTransparency = 1
-	oscTitle.Font = Enum.Font.Code
-	oscTitle.TextSize = 15
-	oscTitle.TextXAlignment = Enum.TextXAlignment.Left
-	oscTitle.TextColor3 = Color3.fromRGB(125, 240, 195)
-	oscTitle.Text = "HYDRO-TURBINE // PRESSURE BALANCE"
-	oscTitle.Parent = oscPanel
+	oscTitle, oscTelemetryLbl = RetroTheme.MakeHeaderBar(
+		oscPanel,
+		"HYDRO-TURBINE // BALANCE BEAM",
+		RetroTheme.Colors.Teal,
+		"TILT: 0.0 deg | 4.7 Hz"
+	)
 
-	oscTelemetryLbl = Instance.new("TextLabel")
-	oscTelemetryLbl.Position = UDim2.new(0.62, 0, 0, 10)
-	oscTelemetryLbl.Size = UDim2.new(0.38, -16, 0, 22)
-	oscTelemetryLbl.BackgroundTransparency = 1
-	oscTelemetryLbl.Font = Enum.Font.Code
-	oscTelemetryLbl.TextSize = 12
-	oscTelemetryLbl.TextXAlignment = Enum.TextXAlignment.Right
-	oscTelemetryLbl.TextColor3 = Color3.fromRGB(245, 185, 70)
-	oscTelemetryLbl.Text = "TILT: 0.0° | 4.7 Hz"
-	oscTelemetryLbl.Parent = oscPanel
-
-	-- Recessed CRT Viewport Screen
+	-- Recessed CRT Viewport Screen with scanlines
 	local crtScreen = Instance.new("Frame")
-	crtScreen.Position = UDim2.fromOffset(16, 38)
-	crtScreen.Size = UDim2.new(1, -32, 0, 134)
-	crtScreen.BackgroundColor3 = Color3.fromRGB(7, 15, 13)
-	crtScreen.ClipsDescendants = true
+	crtScreen.Position = UDim2.fromOffset(16, 42)
+	crtScreen.Size = UDim2.new(1, -32, 0, 138)
 	crtScreen.Parent = oscPanel
-	makeCorner(crtScreen, 5)
-	makeStroke(crtScreen, Color3.fromRGB(48, 92, 80), 1.5)
+	RetroTheme.StyleCRTScreen(crtScreen, RetroTheme.Colors.SlotBorder)
 
 	-- Subtle phosphor CRT gridlines
 	for i = 1, 5 do
 		local vLine = Instance.new("Frame")
 		vLine.Position = UDim2.fromScale(i / 6, 0)
 		vLine.Size = UDim2.new(0, 1, 1, 0)
-		vLine.BackgroundColor3 = Color3.fromRGB(42, 95, 78)
+		vLine.BackgroundColor3 = Color3.fromRGB(48, 108, 90)
 		vLine.BackgroundTransparency = 0.78
 		vLine.BorderSizePixel = 0
 		vLine.Parent = crtScreen
@@ -180,149 +235,142 @@ local function buildUI()
 		local hLine = Instance.new("Frame")
 		hLine.Position = UDim2.fromScale(0, i / 4)
 		hLine.Size = UDim2.new(1, 0, 0, 1)
-		hLine.BackgroundColor3 = Color3.fromRGB(42, 95, 78)
+		hLine.BackgroundColor3 = Color3.fromRGB(48, 108, 90)
 		hLine.BackgroundTransparency = 0.78
 		hLine.BorderSizePixel = 0
 		hLine.Parent = crtScreen
 	end
 
-	-- Center fulcrum triangle/post under the beam
+	-- Center fulcrum support & pivot pin
 	local fulcrum = Instance.new("Frame")
 	fulcrum.AnchorPoint = Vector2.new(0.5, 0)
 	fulcrum.Position = UDim2.new(0.5, 0, 0.56, 4)
 	fulcrum.Size = UDim2.fromOffset(14, 48)
-	fulcrum.BackgroundColor3 = Color3.fromRGB(46, 68, 62)
+	fulcrum.BackgroundColor3 = Color3.fromRGB(44, 68, 62)
 	fulcrum.BorderSizePixel = 0
 	fulcrum.Parent = crtScreen
-	makeCorner(fulcrum, 2)
+	RetroTheme.MakeCorner(fulcrum, 2)
 
 	local fulcrumPin = Instance.new("Frame")
 	fulcrumPin.AnchorPoint = Vector2.new(0.5, 0.5)
 	fulcrumPin.Position = UDim2.fromScale(0.5, 0.56)
 	fulcrumPin.Size = UDim2.fromOffset(14, 14)
-	fulcrumPin.BackgroundColor3 = Color3.fromRGB(235, 175, 65)
+	fulcrumPin.BackgroundColor3 = RetroTheme.Colors.Amber
 	fulcrumPin.ZIndex = 5
 	fulcrumPin.Parent = crtScreen
-	makeCorner(fulcrumPin, 7)
+	RetroTheme.MakeCorner(fulcrumPin, 7)
 
 	-- Rotating Horizontal Balance Beam
 	beamPivot = Instance.new("Frame")
 	beamPivot.AnchorPoint = Vector2.new(0.5, 0.5)
 	beamPivot.Position = UDim2.fromScale(0.5, 0.56)
-	beamPivot.Size = UDim2.fromOffset(360, 14)
-	beamPivot.BackgroundColor3 = Color3.fromRGB(58, 82, 76)
+	beamPivot.Size = UDim2.fromOffset(372, 14)
+	beamPivot.BackgroundColor3 = Color3.fromRGB(56, 84, 76)
 	beamPivot.ZIndex = 2
 	beamPivot.Parent = crtScreen
-	makeCorner(beamPivot, 4)
-	makeStroke(beamPivot, Color3.fromRGB(110, 170, 152), 1.2)
+	RetroTheme.MakeCorner(beamPivot, 4)
+	RetroTheme.MakeStroke(beamPivot, RetroTheme.Colors.Teal, 1.2, 0.25)
 
-	-- Drifting Phosphor Green Safe-Zone Bracket mounted on the beam
+	-- Drifting Phosphor Green Safe-Zone Bracket
 	beamSafeZone = Instance.new("Frame")
 	beamSafeZone.AnchorPoint = Vector2.new(0.5, 0.5)
 	beamSafeZone.Position = UDim2.fromScale(0.5, 0.5)
 	beamSafeZone.Size = UDim2.fromScale(0.22, 1.8)
-	beamSafeZone.BackgroundColor3 = Color3.fromRGB(55, 225, 155)
+	beamSafeZone.BackgroundColor3 = RetroTheme.Colors.Success
 	beamSafeZone.BackgroundTransparency = 0.55
 	beamSafeZone.ZIndex = 3
 	beamSafeZone.Parent = beamPivot
-	makeCorner(beamSafeZone, 3)
-	makeStroke(beamSafeZone, Color3.fromRGB(115, 255, 195), 1.5)
+	RetroTheme.MakeCorner(beamSafeZone, 3)
+	RetroTheme.MakeStroke(beamSafeZone, Color3.fromRGB(130, 255, 200), 1.5)
 
-	-- Heavy Rolling Amber Counterweight Ball riding atop the beam
+	-- Heavy Rolling Amber Counterweight Ball
 	beamBall = Instance.new("Frame")
 	beamBall.AnchorPoint = Vector2.new(0.5, 1)
 	beamBall.Position = UDim2.new(0.5, 0, 0, 2)
 	beamBall.Size = UDim2.fromOffset(22, 22)
-	beamBall.BackgroundColor3 = Color3.fromRGB(255, 195, 55)
+	beamBall.BackgroundColor3 = RetroTheme.Colors.Amber
 	beamBall.ZIndex = 4
 	beamBall.Parent = beamPivot
-	makeCorner(beamBall, 11)
-	makeStroke(beamBall, Color3.fromRGB(255, 240, 180), 2)
+	RetroTheme.MakeCorner(beamBall, 11)
+	RetroTheme.MakeStroke(beamBall, Color3.fromRGB(255, 240, 185), 2)
 
 	-- Noise Spike Warning inside CRT top
 	oscWarnLbl = Instance.new("TextLabel")
 	oscWarnLbl.Position = UDim2.fromOffset(8, 6)
 	oscWarnLbl.Size = UDim2.new(1, -16, 0, 18)
 	oscWarnLbl.BackgroundTransparency = 1
-	oscWarnLbl.Font = Enum.Font.Code
+	oscWarnLbl.Font = RetroTheme.Font
 	oscWarnLbl.TextSize = 12
-	oscWarnLbl.TextColor3 = Color3.fromRGB(255, 90, 68)
-	oscWarnLbl.Text = "!! HARMONIC DRIFT — NOISE SPIKE (+50 STUDS) !!"
+	oscWarnLbl.TextColor3 = RetroTheme.Colors.Danger
+	oscWarnLbl.Text = "!! HARMONIC DRIFT: NOISE SPIKE (+50 STUDS) !!"
 	oscWarnLbl.Visible = false
 	oscWarnLbl.ZIndex = 6
 	oscWarnLbl.Parent = crtScreen
 
 	-- Stability Progress Bar + 25% / 50% / 75% Checkpoint LEDs
 	local progBg = Instance.new("Frame")
-	progBg.Position = UDim2.fromOffset(16, 182)
+	progBg.Position = UDim2.fromOffset(16, 190)
 	progBg.Size = UDim2.new(1, -32, 0, 16)
-	progBg.BackgroundColor3 = Color3.fromRGB(20, 28, 26)
+	progBg.BackgroundColor3 = RetroTheme.Colors.CRTScreenBg
+	progBg.BorderSizePixel = 0
 	progBg.Parent = oscPanel
-	makeCorner(progBg, 3)
+	RetroTheme.MakeCorner(progBg, 3)
+	RetroTheme.MakeStroke(progBg, RetroTheme.Colors.SlotBorder, 1, 0.35)
 
 	oscProgFill = Instance.new("Frame")
 	oscProgFill.Size = UDim2.fromScale(0, 1)
-	oscProgFill.BackgroundColor3 = Color3.fromRGB(85, 235, 165)
+	oscProgFill.BackgroundColor3 = RetroTheme.Colors.Success
 	oscProgFill.BorderSizePixel = 0
 	oscProgFill.Parent = progBg
+	RetroTheme.MakeCorner(oscProgFill, 3)
 
 	checkpointLeds = {}
 	for i, frac in ipairs({ 0.25, 0.5, 0.75 }) do
 		local tick = Instance.new("Frame")
 		tick.Position = UDim2.fromScale(frac, 0)
 		tick.Size = UDim2.new(0, 2, 1, 0)
-		tick.BackgroundColor3 = Color3.fromRGB(230, 245, 238)
-		tick.BackgroundTransparency = 0.4
+		tick.BackgroundColor3 = RetroTheme.Colors.TextPrimary
+		tick.BackgroundTransparency = 0.45
 		tick.BorderSizePixel = 0
 		tick.ZIndex = 3
 		tick.Parent = progBg
 
 		local led = Instance.new("Frame")
 		led.AnchorPoint = Vector2.new(0.5, 0)
-		led.Position = UDim2.new(frac, 0, 1, 3)
+		led.Position = UDim2.new(frac, 0, 1, 4)
 		led.Size = UDim2.fromOffset(8, 8)
-		led.BackgroundColor3 = Color3.fromRGB(45, 58, 54)
+		led.BackgroundColor3 = Color3.fromRGB(42, 56, 52)
 		led.Parent = progBg
-		makeCorner(led, 4)
+		RetroTheme.MakeCorner(led, 4)
 		checkpointLeds[i] = led
 	end
 
 	oscProgText = Instance.new("TextLabel")
-	oscProgText.Position = UDim2.fromOffset(16, 209)
+	oscProgText.Position = UDim2.fromOffset(16, 218)
 	oscProgText.Size = UDim2.new(1, -32, 0, 16)
 	oscProgText.BackgroundTransparency = 1
-	oscProgText.Font = Enum.Font.Code
+	oscProgText.Font = RetroTheme.Font
 	oscProgText.TextSize = 11
-	oscProgText.TextColor3 = Color3.fromRGB(185, 212, 204)
+	oscProgText.TextColor3 = RetroTheme.Colors.TextMuted
 	oscProgText.Text = "STABILITY: 0% | CHECKPOINT: 0% | HOLD [A]/[D] OR PEDALS"
 	oscProgText.Parent = oscPanel
 
-	-- Tactile Industrial Tilt Rocker Pedals (Works on BOTH Mobile Touch & PC Click, lights up with A/D!)
+	-- Tactile Industrial Tilt Rocker Pedals (44px mobile-safe height)
 	btnTiltLeft = Instance.new("TextButton")
-	btnTiltLeft.Position = UDim2.fromOffset(16, 230)
-	btnTiltLeft.Size = UDim2.new(0.48, -16, 0, 38)
-	btnTiltLeft.BackgroundColor3 = Color3.fromRGB(24, 38, 35)
-	btnTiltLeft.Font = Enum.Font.Code
+	btnTiltLeft.Position = UDim2.fromOffset(16, 240)
+	btnTiltLeft.Size = UDim2.new(0.48, -16, 0, 44)
 	btnTiltLeft.TextSize = 13
-	btnTiltLeft.TextColor3 = Color3.fromRGB(215, 240, 232)
 	btnTiltLeft.Text = "<< TILT LEFT [A]"
-	btnTiltLeft.AutoButtonColor = false
 	btnTiltLeft.Parent = oscPanel
-	makeCorner(btnTiltLeft, 4)
-	makeStroke(btnTiltLeft, Color3.fromRGB(85, 145, 130), 1.5)
+	RetroTheme.StyleButton(btnTiltLeft, "default", true)
 
 	btnTiltRight = Instance.new("TextButton")
-	btnTiltRight.Position = UDim2.new(0.52, 0, 0, 230)
-	btnTiltRight.Size = UDim2.new(0.48, -16, 0, 38)
-	btnTiltRight.BackgroundColor3 = Color3.fromRGB(24, 38, 35)
-	btnTiltRight.Font = Enum.Font.Code
+	btnTiltRight.Position = UDim2.new(0.52, 0, 0, 240)
+	btnTiltRight.Size = UDim2.new(0.48, -16, 0, 44)
 	btnTiltRight.TextSize = 13
-	btnTiltRight.TextColor3 = Color3.fromRGB(215, 240, 232)
 	btnTiltRight.Text = "[D] TILT RIGHT >>"
-	btnTiltRight.AutoButtonColor = false
 	btnTiltRight.Parent = oscPanel
-	makeCorner(btnTiltRight, 4)
-	makeStroke(btnTiltRight, Color3.fromRGB(85, 145, 130), 1.5)
+	RetroTheme.StyleButton(btnTiltRight, "default", true)
 
 	local function bindHoldButton(btn: TextButton, isLeft: boolean)
 		btn.InputBegan:Connect(function(input: InputObject)
@@ -348,15 +396,12 @@ local function buildUI()
 	bindHoldButton(btnTiltRight, false)
 
 	local abortBtn = Instance.new("TextButton")
-	abortBtn.Position = UDim2.fromOffset(16, 274)
-	abortBtn.Size = UDim2.new(1, -32, 0, 24)
-	abortBtn.BackgroundColor3 = Color3.fromRGB(64, 24, 22)
-	abortBtn.Font = Enum.Font.Code
+	abortBtn.Position = UDim2.fromOffset(16, 292)
+	abortBtn.Size = UDim2.new(1, -32, 0, 44)
 	abortBtn.TextSize = 11
-	abortBtn.TextColor3 = Color3.fromRGB(255, 215, 210)
 	abortBtn.Text = "[ESC] ABORT & FLEE (SAVES 25% CHECKPOINTS)"
 	abortBtn.Parent = oscPanel
-	makeCorner(abortBtn, 3)
+	RetroTheme.StyleButton(abortBtn, "danger", false)
 
 	abortBtn.MouseButton1Click:Connect(function()
 		if activeTurbineId then
@@ -368,83 +413,74 @@ local function buildUI()
 	handshakeFrame = Instance.new("Frame")
 	handshakeFrame.AnchorPoint = Vector2.new(0.5, 0)
 	handshakeFrame.Position = UDim2.new(0.5, 0, 0, 18)
-	handshakeFrame.Size = UDim2.fromOffset(410, 52)
-	handshakeFrame.BackgroundColor3 = Color3.fromRGB(28, 20, 10)
-	handshakeFrame.BackgroundTransparency = 0.12
+	handshakeFrame.Size = UDim2.fromOffset(430, 58)
 	handshakeFrame.Visible = false
 	handshakeFrame.Parent = screenGui
-	makeCorner(handshakeFrame, 5)
-	makeStroke(handshakeFrame, Color3.fromRGB(255, 175, 45), 2)
+	RetroTheme.StylePanel(handshakeFrame, RetroTheme.Colors.Amber, 6)
 
 	handshakeTitle = Instance.new("TextLabel")
-	handshakeTitle.Position = UDim2.fromOffset(10, 6)
-	handshakeTitle.Size = UDim2.new(1, -20, 0, 20)
+	handshakeTitle.Position = UDim2.fromOffset(12, 8)
+	handshakeTitle.Size = UDim2.new(1, -24, 0, 20)
 	handshakeTitle.BackgroundTransparency = 1
-	handshakeTitle.Font = Enum.Font.Code
+	handshakeTitle.Font = RetroTheme.Font
 	handshakeTitle.TextSize = 13
-	handshakeTitle.TextColor3 = Color3.fromRGB(255, 205, 95)
-	handshakeTitle.Text = "BREAKER A PRIMED — THROW BREAKER B!"
+	handshakeTitle.TextColor3 = RetroTheme.Colors.Amber
+	handshakeTitle.Text = "BREAKER A PRIMED: THROW BREAKER B!"
 	handshakeTitle.Parent = handshakeFrame
 
 	local hsBg = Instance.new("Frame")
-	hsBg.Position = UDim2.fromOffset(10, 30)
-	hsBg.Size = UDim2.new(1, -20, 0, 12)
-	hsBg.BackgroundColor3 = Color3.fromRGB(45, 32, 16)
+	hsBg.Position = UDim2.fromOffset(12, 34)
+	hsBg.Size = UDim2.new(1, -24, 0, 12)
+	hsBg.BackgroundColor3 = RetroTheme.Colors.CRTScreenBg
+	hsBg.BorderSizePixel = 0
 	hsBg.Parent = handshakeFrame
+	RetroTheme.MakeCorner(hsBg, 3)
 
 	handshakeFill = Instance.new("Frame")
 	handshakeFill.Size = UDim2.fromScale(1, 1)
-	handshakeFill.BackgroundColor3 = Color3.fromRGB(255, 175, 45)
+	handshakeFill.BackgroundColor3 = RetroTheme.Colors.Amber
 	handshakeFill.BorderSizePixel = 0
 	handshakeFill.Parent = hsBg
+	RetroTheme.MakeCorner(handshakeFill, 3)
 
 	-- 4. Toast Banner (Top-Center below Handshake)
+	toastFrame = Instance.new("Frame")
+	toastFrame.AnchorPoint = Vector2.new(0.5, 0)
+	toastFrame.Position = UDim2.new(0.5, 0, 0, 84)
+	toastFrame.Size = UDim2.fromOffset(520, 34)
+	toastFrame.Visible = false
+	toastFrame.Parent = screenGui
+	RetroTheme.StylePanel(toastFrame, RetroTheme.Colors.Amber, 5)
+
 	toastLabel = Instance.new("TextLabel")
-	toastLabel.AnchorPoint = Vector2.new(0.5, 0)
-	toastLabel.Position = UDim2.new(0.5, 0, 0, 80)
-	toastLabel.Size = UDim2.fromOffset(500, 30)
-	toastLabel.BackgroundColor3 = Color3.fromRGB(12, 16, 16)
-	toastLabel.BackgroundTransparency = 0.22
-	toastLabel.Font = Enum.Font.Code
+	toastLabel.Size = UDim2.fromScale(1, 1)
+	toastLabel.BackgroundTransparency = 1
+	toastLabel.Font = RetroTheme.Font
 	toastLabel.TextSize = 13
-	toastLabel.TextColor3 = Color3.fromRGB(245, 185, 65)
+	toastLabel.TextColor3 = RetroTheme.Colors.Amber
 	toastLabel.Text = ""
-	toastLabel.Visible = false
-	toastLabel.Parent = screenGui
-	makeCorner(toastLabel, 4)
+	toastLabel.Parent = toastFrame
 
 	-- 5. Cassette Log Subtitle Strip (Bottom-Center)
 	cassetteFrame = Instance.new("Frame")
 	cassetteFrame.AnchorPoint = Vector2.new(0.5, 1)
-	cassetteFrame.Position = UDim2.new(0.5, 0, 1, -24)
-	cassetteFrame.Size = UDim2.fromOffset(520, 68)
-	cassetteFrame.BackgroundColor3 = Color3.fromRGB(10, 14, 14)
-	cassetteFrame.BackgroundTransparency = 0.15
+	cassetteFrame.Position = UDim2.new(0.5, 0, 1, -74)
+	cassetteFrame.Size = UDim2.fromOffset(540, 82)
 	cassetteFrame.Visible = false
 	cassetteFrame.Parent = screenGui
-	makeCorner(cassetteFrame, 5)
-	makeStroke(cassetteFrame, Color3.fromRGB(215, 160, 75), 1.5)
+	RetroTheme.StylePanel(cassetteFrame, RetroTheme.Colors.Amber, 6)
 
-	cassetteHeader = Instance.new("TextLabel")
-	cassetteHeader.Position = UDim2.fromOffset(12, 6)
-	cassetteHeader.Size = UDim2.new(1, -24, 0, 16)
-	cassetteHeader.BackgroundTransparency = 1
-	cassetteHeader.Font = Enum.Font.Code
-	cassetteHeader.TextSize = 11
-	cassetteHeader.TextXAlignment = Enum.TextXAlignment.Left
-	cassetteHeader.TextColor3 = Color3.fromRGB(245, 180, 75)
-	cassetteHeader.Text = ""
-	cassetteHeader.Parent = cassetteFrame
+	cassetteHeader = RetroTheme.MakeHeaderBar(cassetteFrame, "CASSETTE LOG", RetroTheme.Colors.Amber)
 
 	cassetteBody = Instance.new("TextLabel")
-	cassetteBody.Position = UDim2.fromOffset(12, 24)
-	cassetteBody.Size = UDim2.new(1, -24, 0, 38)
+	cassetteBody.Position = UDim2.fromOffset(14, 38)
+	cassetteBody.Size = UDim2.new(1, -28, 0, 38)
 	cassetteBody.BackgroundTransparency = 1
-	cassetteBody.Font = Enum.Font.Code
-	cassetteBody.TextSize = 14
+	cassetteBody.Font = RetroTheme.Font
+	cassetteBody.TextSize = 13
 	cassetteBody.TextWrapped = true
 	cassetteBody.TextXAlignment = Enum.TextXAlignment.Left
-	cassetteBody.TextColor3 = Color3.fromRGB(230, 240, 232)
+	cassetteBody.TextColor3 = RetroTheme.Colors.TextPrimary
 	cassetteBody.Text = ""
 	cassetteBody.Parent = cassetteFrame
 end
@@ -453,34 +489,49 @@ local toastToken = 0
 local function showToast(msg: string, color: Color3?)
 	toastToken += 1
 	local myToken = toastToken
-	toastLabel.Text = "  " .. msg .. "  "
-	toastLabel.TextColor3 = color or Color3.fromRGB(245, 185, 65)
-	toastLabel.Visible = true
+	toastLabel.Text = msg
+	toastLabel.TextColor3 = color or RetroTheme.Colors.Amber
+	toastFrame.Visible = true
+
+	local lower = string.lower(msg)
+	if string.find(lower, "clamped") then
+		SoundServiceController.Play2D("RelayClamp")
+	elseif string.find(lower, "stabilized") or string.find(lower, "unlocked") or string.find(lower, "complete") then
+		SoundServiceController.Play2D("UIConfirmBeep")
+	end
+
 	task.delay(3.5, function()
 		if toastToken == myToken then
-			toastLabel.Visible = false
+			toastFrame.Visible = false
 		end
 	end)
 end
 
 local function updateBalanceBeamVisuals(data: any)
-	local tilt = tonumber(data.TiltAngle) or 0 -- -1..+1
-	local ball = tonumber(data.BallPos) or 0 -- -1..+1
-	local target = tonumber(data.TargetCenter) or 0 -- -1..+1
+	local tilt = tonumber(data.TiltAngle) or 0
+	local ball = tonumber(data.BallPos) or 0
+	local target = tonumber(data.TargetCenter) or 0
 	local halfW = tonumber(data.TargetHalfWidth) or 0.22
 	local progress = tonumber(data.Progress) or 0
 	local cp = tonumber(data.Checkpoint) or 0
 	local noiseSpike = data.NoiseSpike == true
+
+	if cp > lastCheckpoint then
+		SoundServiceController.Play2D("UIConfirmBeep", 0.85)
+		lastCheckpoint = cp
+	end
 
 	local deg = tilt * 24
 	beamPivot.Rotation = deg
 	beamSafeZone.Position = UDim2.fromScale((target + 1) * 0.5, 0.5)
 	beamSafeZone.Size = UDim2.fromScale(halfW, 1.8)
 	beamBall.Position = UDim2.new((ball + 1) * 0.5, 0, 0, 2)
-	beamBall.BackgroundColor3 = if noiseSpike then Color3.fromRGB(255, 82, 62) else Color3.fromRGB(255, 198, 58)
+	beamBall.BackgroundColor3 = if noiseSpike then RetroTheme.Colors.Danger else RetroTheme.Colors.Amber
 
-	oscTelemetryLbl.Text = string.format("TILT: %+.1f° | %s", deg, if progress >= 60 then "SURGE!" else "4.7 Hz")
-	oscTelemetryLbl.TextColor3 = if progress >= 60 then Color3.fromRGB(255, 120, 75) else Color3.fromRGB(245, 185, 70)
+	if oscTelemetryLbl then
+		oscTelemetryLbl.Text = string.format("TILT %+.1f deg | %s", deg, if progress >= 60 then "SURGE!" else "4.7 Hz")
+		oscTelemetryLbl.TextColor3 = if progress >= 60 then RetroTheme.Colors.Danger else RetroTheme.Colors.Amber
+	end
 
 	oscProgFill.Size = UDim2.fromScale(math.clamp(progress / 100, 0, 1), 1)
 	oscProgText.Text = string.format("STABILITY: %d%% | CHECKPOINT: %d%% | HOLD [A]/[D] OR PEDALS", math.floor(progress + 0.5), cp)
@@ -488,7 +539,7 @@ local function updateBalanceBeamVisuals(data: any)
 
 	for i, led in ipairs(checkpointLeds) do
 		local threshold = i * 25
-		led.BackgroundColor3 = if cp >= threshold then Color3.fromRGB(85, 240, 165) else Color3.fromRGB(45, 58, 54)
+		led.BackgroundColor3 = if cp >= threshold then RetroTheme.Colors.Success else Color3.fromRGB(42, 56, 52)
 	end
 end
 
@@ -510,27 +561,22 @@ function DiegeticTaskUI.Start()
 		local kind = data.Type
 
 		if kind == "ObjectiveSync" then
-			local tDone, tTot = data.TurbinesDone or 0, data.TurbinesTotal or 2
-			local rDone, rTot = data.RelaysClamped or 0, data.RelaysTotal or 2
-			local bDone = data.BreakerComplete == true
-			local reelDone, reelTot = data.ReelsCollected or 0, data.ReelsTotal or 1
-
-			objTurbinesLbl.Text = string.format("[%s] Stabilize Hydro-Turbines (%d/%d)", if tDone >= tTot then "X" else " ", tDone, tTot)
-			objTurbinesLbl.TextColor3 = if tDone >= tTot then Color3.fromRGB(95, 240, 175) else Color3.fromRGB(190, 212, 205)
-
-			objRelaysLbl.Text = string.format("[%s] Clamp Surge Relays (%d/%d)", if rDone >= rTot then "X" else " ", rDone, rTot)
-			objRelaysLbl.TextColor3 = if rDone >= rTot then Color3.fromRGB(95, 240, 175) else Color3.fromRGB(190, 212, 205)
-
-			objBreakerLbl.Text = string.format("[%s] Breaker Handshake -> Airlock 1-2", if bDone then "X" else " ")
-			objBreakerLbl.TextColor3 = if bDone then Color3.fromRGB(95, 240, 175) else Color3.fromRGB(190, 212, 205)
-
-			objReelLbl.Text = string.format("[%s] Optional: Telemetry Reel (%d/%d)", if reelDone >= reelTot then "X" else " ", reelDone, reelTot)
+			s1TurbinesDone = data.TurbinesDone or s1TurbinesDone
+			s1TurbinesTotal = data.TurbinesTotal or s1TurbinesTotal
+			s1RelaysDone = data.RelaysClamped or s1RelaysDone
+			s1RelaysTotal = data.RelaysTotal or s1RelaysTotal
+			s1BreakerDone = data.BreakerComplete == true
+			reelsDone = data.ReelsCollected or reelsDone
+			reelsTotal = data.ReelsTotal or reelsTotal
+			refreshObjectiveChecklist()
 		elseif kind == "Toast" then
 			showToast(tostring(data.Message or ""), data.Color)
 		elseif kind == "TurbineOpened" then
 			activeTurbineId = tostring(data.TurbineId)
+			lastCheckpoint = tonumber(data.Checkpoint) or 0
 			oscTitle.Text = string.upper(activeTurbineId) .. " // BALANCE BEAM"
-			oscPanel.Visible = true
+			RetroTheme.SetModalVisible(oscPanel, true)
+			SoundServiceController.Play2D("UIButtonClick")
 			updateBalanceBeamVisuals(data)
 		elseif kind == "TurbineTick" then
 			if activeTurbineId == tostring(data.TurbineId) then
@@ -543,23 +589,26 @@ function DiegeticTaskUI.Start()
 			touchLeft = false
 			touchRight = false
 			lastSentDir = 0
-			oscPanel.Visible = false
+			RetroTheme.SetModalVisible(oscPanel, false)
 		elseif kind == "HandshakePrimed" then
 			handshakeDuration = tonumber(data.Duration) or 2.5
 			handshakeEndsAt = os.clock() + handshakeDuration
 			local modeLabel = if data.IsSolo
-				then string.format("SOLO CAPACITOR (%.1fs) — SPRINT TO BREAKER B!", handshakeDuration)
-				else string.format("BREAKER A PRIMED (%.1fs) — THROW BREAKER B!", handshakeDuration)
+				then string.format("SOLO CAPACITOR (%.1fs): SPRINT TO BREAKER B!", handshakeDuration)
+				else string.format("BREAKER A PRIMED (%.1fs): THROW BREAKER B!", handshakeDuration)
 			handshakeTitle.Text = modeLabel
 			handshakeFrame.Visible = true
+			SoundServiceController.SetLoopActive("BreakerPrimeWhine", true)
 		elseif kind == "HandshakeResult" then
 			handshakeEndsAt = 0
 			handshakeFrame.Visible = false
-			local col = if data.Success then Color3.fromRGB(95, 240, 175) else Color3.fromRGB(255, 85, 65)
+			SoundServiceController.SetLoopActive("BreakerPrimeWhine", false)
+			local col = if data.Success then RetroTheme.Colors.Success else RetroTheme.Colors.Danger
 			showToast(tostring(data.Reason or ""), col)
 		elseif kind == "CassettePlay" then
+			SoundServiceController.Play2D("RadioChirp", 0.9)
 			task.spawn(function()
-				cassetteHeader.Text = string.format("%s  //  %s", tostring(data.Title or ""), tostring(data.Speaker or ""))
+				cassetteHeader.Text = string.format("%s // %s", string.upper(tostring(data.Title or "CASSETTE")), string.upper(tostring(data.Speaker or "LOG")))
 				cassetteFrame.Visible = true
 				for _, line in ipairs(data.Lines or {}) do
 					cassetteBody.Text = `"{line.Text}"`
@@ -570,7 +619,6 @@ function DiegeticTaskUI.Start()
 		end
 	end)
 
-	-- PC/Console horizontal controls (A/D or Left/Right; Esc/B to abort)
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		if not activeTurbineId then
 			return
@@ -598,14 +646,19 @@ function DiegeticTaskUI.Start()
 	end)
 
 	RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		if now - lastSectorCheck >= 0.45 then
+			lastSectorCheck = now
+			refreshObjectiveChecklist()
+		end
+
 		if activeTurbineId then
 			local leftOn = heldLeft or touchLeft
 			local rightOn = heldRight or touchRight
 			local dir = (if rightOn then 1 else 0) - (if leftOn then 1 else 0)
 
-			-- Live tactile pedal highlight
-			btnTiltLeft.BackgroundColor3 = if leftOn then Color3.fromRGB(58, 128, 108) else Color3.fromRGB(24, 38, 35)
-			btnTiltRight.BackgroundColor3 = if rightOn then Color3.fromRGB(58, 128, 108) else Color3.fromRGB(24, 38, 35)
+			btnTiltLeft.BackgroundColor3 = if leftOn then RetroTheme.Colors.SlotActive else RetroTheme.Colors.SlotBg
+			btnTiltRight.BackgroundColor3 = if rightOn then RetroTheme.Colors.SlotActive else RetroTheme.Colors.SlotBg
 
 			if dir ~= lastSentDir then
 				lastSentDir = dir
@@ -618,10 +671,11 @@ function DiegeticTaskUI.Start()
 		end
 
 		if handshakeEndsAt > 0 then
-			local rem = handshakeEndsAt - os.clock()
+			local rem = handshakeEndsAt - now
 			if rem <= 0 then
 				handshakeEndsAt = 0
 				handshakeFrame.Visible = false
+				SoundServiceController.SetLoopActive("BreakerPrimeWhine", false)
 			else
 				handshakeFill.Size = UDim2.fromScale(math.clamp(rem / handshakeDuration, 0, 1), 1)
 			end

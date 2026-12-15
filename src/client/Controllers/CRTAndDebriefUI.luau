@@ -1,6 +1,6 @@
 --!strict
 -- Client-side Task Family C (Timed CRT Override Typing + Mobile/Console 4x3 Diegetic Keypad)
--- and Final S/A/B/C Run Debrief Screen (M3B).
+-- and Final S/A/B/C Run Debrief Screen (M5 Polished with RichText command cue & CRTKeyClack audio).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,12 +10,14 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = require(Shared.Net.Remotes)
 
+local SoundServiceController = require(script.Parent.SoundServiceController)
+local RetroTheme = require(script.Parent.Parent.UI.RetroTheme)
+
 local CRTAndDebriefUI = {}
 
 local localPlayer = Players.LocalPlayer
 local started = false
 
--- CRT Purge state
 local activeBankId: string? = nil
 local currentCommand = ""
 local typedCount = 0
@@ -24,12 +26,12 @@ local stageDuration = 7.5
 
 local crtPanel: Frame
 local crtTitle: TextLabel
+local crtStageLbl: TextLabel?
 local crtCommandLbl: TextLabel
 local crtTimerFill: Frame
 local crtStatusLbl: TextLabel
 local keypadButtons: { TextButton } = {}
 
--- Run Debrief modal
 local debriefFrame: Frame
 local debriefGradeLbl: TextLabel
 local debriefDetailsLbl: TextLabel
@@ -52,24 +54,33 @@ local function refreshCommandDisplay()
 	local donePart = string.sub(currentCommand, 1, typedCount)
 	local nextChar = string.sub(currentCommand, typedCount + 1, typedCount + 1)
 	local restPart = string.sub(currentCommand, typedCount + 2)
-	crtCommandLbl.Text = string.format("[%s] >%s< %s", donePart, nextChar, restPart)
 
-	-- Populate 4x3 Adaptive Diegetic Keypad with the next required key highlighted in amber!
+	-- RichText highlights completed phosphor green, active amber cursor key, and remaining muted text
+	local cursorSegment = if nextChar ~= ""
+		then string.format('<font color="#F2B03E"><u>%s</u></font>', nextChar)
+		else ""
+	crtCommandLbl.Text = string.format(
+		'<font color="#58ECA8">%s</font>%s<font color="#7BA297">%s</font>',
+		donePart,
+		cursorSegment,
+		restPart
+	)
+
 	local decoys = { "A", "B", "C", "E", "G", "H", "K", "L", "N", "P", "R", "S", "T", "U", "V", "-", "0", "1", "2", "4", "7", "9" }
 	local targetSlot = ((typedCount * 5 + #currentCommand) % #keypadButtons) + 1
 	for i, btn in ipairs(keypadButtons) do
 		if i == targetSlot and nextChar ~= "" then
 			btn.Text = nextChar
-			btn.BackgroundColor3 = Color3.fromRGB(165, 108, 28)
-			btn.TextColor3 = Color3.fromRGB(255, 245, 210)
+			btn.BackgroundColor3 = RetroTheme.Colors.Amber
+			btn.TextColor3 = RetroTheme.Colors.ChassisBg
 		else
 			local ch = decoys[((i * 3 + typedCount) % #decoys) + 1]
 			if ch == nextChar then
 				ch = "X"
 			end
 			btn.Text = ch
-			btn.BackgroundColor3 = Color3.fromRGB(20, 32, 30)
-			btn.TextColor3 = Color3.fromRGB(165, 205, 195)
+			btn.BackgroundColor3 = RetroTheme.Colors.SlotBg
+			btn.TextColor3 = RetroTheme.Colors.TextPrimary
 		end
 	end
 end
@@ -80,75 +91,74 @@ local function buildUI()
 	gui.Name = "DeadAir_CRTAndDebriefUI"
 	gui.ResetOnSpawn = false
 	gui.Parent = playerGui
+	RetroTheme.AttachResponsiveScale(gui)
 
 	-- 1. Family C: 1979 Timed CRT Override Terminal + Adaptive 4x3 Keypad
 	crtPanel = Instance.new("Frame")
+	crtPanel.Name = "CRTOverridePanel"
 	crtPanel.AnchorPoint = Vector2.new(0.5, 0.5)
 	crtPanel.Position = UDim2.fromScale(0.5, 0.5)
-	crtPanel.Size = UDim2.fromOffset(440, 336)
-	crtPanel.BackgroundColor3 = Color3.fromRGB(9, 15, 13)
-	crtPanel.BackgroundTransparency = 0.04
+	crtPanel.Size = UDim2.fromOffset(458, 376)
 	crtPanel.Visible = false
 	crtPanel.Parent = gui
+	RetroTheme.StylePanel(crtPanel, RetroTheme.Colors.Teal, 7)
 
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 6)
-	c.Parent = crtPanel
-	local s = Instance.new("UIStroke")
-	s.Color = Color3.fromRGB(95, 215, 165)
-	s.Thickness = 2
-	s.Parent = crtPanel
+	crtTitle, crtStageLbl = RetroTheme.MakeHeaderBar(
+		crtPanel,
+		"1979 MAINFRAME CRT OVERRIDE",
+		RetroTheme.Colors.Amber,
+		"STAGE 1/3"
+	)
 
-	crtTitle = Instance.new("TextLabel")
-	crtTitle.Position = UDim2.fromOffset(14, 10)
-	crtTitle.Size = UDim2.new(1, -28, 0, 22)
-	crtTitle.BackgroundTransparency = 1
-	crtTitle.Font = Enum.Font.Code
-	crtTitle.TextSize = 14
-	crtTitle.TextColor3 = Color3.fromRGB(245, 185, 70)
-	crtTitle.Text = "1979 MAINFRAME CRT OVERRIDE // STAGE 1/3"
-	crtTitle.Parent = crtPanel
+	local crtWell = Instance.new("Frame")
+	crtWell.Position = UDim2.fromOffset(14, 42)
+	crtWell.Size = UDim2.new(1, -28, 0, 54)
+	crtWell.Parent = crtPanel
+	RetroTheme.StyleCRTScreen(crtWell, RetroTheme.Colors.Teal)
 
 	crtCommandLbl = Instance.new("TextLabel")
-	crtCommandLbl.Position = UDim2.fromOffset(14, 38)
-	crtCommandLbl.Size = UDim2.new(1, -28, 0, 48)
-	crtCommandLbl.BackgroundColor3 = Color3.fromRGB(6, 22, 16)
-	crtCommandLbl.Font = Enum.Font.Code
-	crtCommandLbl.TextSize = 24
-	crtCommandLbl.TextColor3 = Color3.fromRGB(115, 245, 185)
+	crtCommandLbl.Size = UDim2.fromScale(1, 1)
+	crtCommandLbl.BackgroundTransparency = 1
+	crtCommandLbl.Font = RetroTheme.Font
+	crtCommandLbl.TextSize = 26
+	crtCommandLbl.RichText = true
+	crtCommandLbl.TextColor3 = RetroTheme.Colors.Success
 	crtCommandLbl.Text = "PURGE-04"
-	crtCommandLbl.Parent = crtPanel
+	crtCommandLbl.Parent = crtWell
 
 	local tBg = Instance.new("Frame")
-	tBg.Position = UDim2.fromOffset(14, 94)
-	tBg.Size = UDim2.new(1, -28, 0, 10)
-	tBg.BackgroundColor3 = Color3.fromRGB(26, 36, 32)
+	tBg.Position = UDim2.fromOffset(14, 104)
+	tBg.Size = UDim2.new(1, -28, 0, 12)
+	tBg.BackgroundColor3 = RetroTheme.Colors.CRTScreenBg
+	tBg.BorderSizePixel = 0
 	tBg.Parent = crtPanel
+	RetroTheme.MakeCorner(tBg, 3)
 
 	crtTimerFill = Instance.new("Frame")
 	crtTimerFill.Size = UDim2.fromScale(1, 1)
-	crtTimerFill.BackgroundColor3 = Color3.fromRGB(245, 175, 55)
+	crtTimerFill.BackgroundColor3 = RetroTheme.Colors.Amber
 	crtTimerFill.BorderSizePixel = 0
 	crtTimerFill.Parent = tBg
+	RetroTheme.MakeCorner(crtTimerFill, 3)
 
 	crtStatusLbl = Instance.new("TextLabel")
-	crtStatusLbl.Position = UDim2.fromOffset(14, 108)
+	crtStatusLbl.Position = UDim2.fromOffset(14, 122)
 	crtStatusLbl.Size = UDim2.new(1, -28, 0, 18)
 	crtStatusLbl.BackgroundTransparency = 1
-	crtStatusLbl.Font = Enum.Font.Code
+	crtStatusLbl.Font = RetroTheme.Font
 	crtStatusLbl.TextSize = 11
-	crtStatusLbl.TextColor3 = Color3.fromRGB(175, 205, 196)
-	crtStatusLbl.Text = "PC: TYPE COMMAND DIRECTLY | MOBILE/CONSOLE: TAP HIGHLIGHTED KEY"
+	crtStatusLbl.TextColor3 = RetroTheme.Colors.TextMuted
+	crtStatusLbl.Text = "PC: TYPE COMMAND DIRECTLY | MOBILE: TAP HIGHLIGHTED KEY"
 	crtStatusLbl.Parent = crtPanel
 
-	-- 4x3 Diegetic 1970s Keypad
 	local padHolder = Instance.new("Frame")
-	padHolder.Position = UDim2.fromOffset(14, 132)
-	padHolder.Size = UDim2.new(1, -28, 0, 162)
+	padHolder.Position = UDim2.fromOffset(14, 146)
+	padHolder.Size = UDim2.new(1, -28, 0, 166)
 	padHolder.BackgroundTransparency = 1
 	padHolder.Parent = crtPanel
 
 	local grid = Instance.new("UIGridLayout")
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.CellSize = UDim2.new(0.25, -6, 0, 48)
 	grid.CellPadding = UDim2.fromOffset(8, 8)
 	grid.Parent = padHolder
@@ -157,18 +167,21 @@ local function buildUI()
 	keypadButtons = {}
 	for i = 1, 12 do
 		local btn = Instance.new("TextButton")
-		btn.BackgroundColor3 = Color3.fromRGB(20, 32, 30)
-		btn.Font = Enum.Font.Code
+		btn.LayoutOrder = i
+		btn.AutoButtonColor = false
+		btn.BackgroundColor3 = RetroTheme.Colors.SlotBg
+		btn.Font = RetroTheme.Font
 		btn.TextSize = 18
-		btn.TextColor3 = Color3.fromRGB(185, 220, 210)
+		btn.TextColor3 = RetroTheme.Colors.TextPrimary
 		btn.Text = tostring(i)
+		btn.BorderSizePixel = 0
 		btn.Parent = padHolder
-		local bc = Instance.new("UICorner")
-		bc.CornerRadius = UDim.new(0, 4)
-		bc.Parent = btn
+		RetroTheme.MakeCorner(btn, 4)
+		RetroTheme.MakeStroke(btn, RetroTheme.Colors.SlotBorder, 1.2, 0.25)
 
 		btn.MouseButton1Click:Connect(function()
 			if activeBankId then
+				SoundServiceController.Play2D("CRTKeyClack")
 				actionRemote:FireServer({ Action = "CRTChar", BankId = activeBankId, Char = btn.Text })
 			end
 		end)
@@ -176,14 +189,12 @@ local function buildUI()
 	end
 
 	local abortBtn = Instance.new("TextButton")
-	abortBtn.Position = UDim2.fromOffset(14, 302)
-	abortBtn.Size = UDim2.new(1, -28, 0, 26)
-	abortBtn.BackgroundColor3 = Color3.fromRGB(64, 24, 22)
-	abortBtn.Font = Enum.Font.Code
+	abortBtn.Position = UDim2.fromOffset(14, 320)
+	abortBtn.Size = UDim2.new(1, -28, 0, 44)
 	abortBtn.TextSize = 12
-	abortBtn.TextColor3 = Color3.fromRGB(255, 215, 210)
 	abortBtn.Text = "[ESC] ABORT TERMINAL"
 	abortBtn.Parent = crtPanel
+	RetroTheme.StyleButton(abortBtn, "danger", false)
 	abortBtn.MouseButton1Click:Connect(function()
 		if activeBankId then
 			actionRemote:FireServer({ Action = "CRTAbort" })
@@ -192,66 +203,59 @@ local function buildUI()
 
 	-- 2. Final S/A/B/C Run Debrief Screen
 	debriefFrame = Instance.new("Frame")
+	debriefFrame.Name = "RunDebriefModal"
 	debriefFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 	debriefFrame.Position = UDim2.fromScale(0.5, 0.5)
-	debriefFrame.Size = UDim2.fromOffset(480, 300)
-	debriefFrame.BackgroundColor3 = Color3.fromRGB(10, 16, 15)
-	debriefFrame.BackgroundTransparency = 0.04
+	debriefFrame.Size = UDim2.fromOffset(500, 340)
 	debriefFrame.Visible = false
 	debriefFrame.Parent = gui
+	RetroTheme.StylePanel(debriefFrame, RetroTheme.Colors.Amber, 8)
 
-	local dc = Instance.new("UICorner")
-	dc.CornerRadius = UDim.new(0, 8)
-	dc.Parent = debriefFrame
-	local ds = Instance.new("UIStroke")
-	ds.Color = Color3.fromRGB(245, 185, 65)
-	ds.Thickness = 2
-	ds.Parent = debriefFrame
+	RetroTheme.MakeHeaderBar(debriefFrame, "EXTRACTION COMPLETE // AEGS-9B DEBRIEF", RetroTheme.Colors.Success, "[ESC]")
 
-	local dh = Instance.new("TextLabel")
-	dh.Position = UDim2.fromOffset(16, 12)
-	dh.Size = UDim2.new(1, -32, 0, 24)
-	dh.BackgroundTransparency = 1
-	dh.Font = Enum.Font.Code
-	dh.TextSize = 16
-	dh.TextColor3 = Color3.fromRGB(120, 240, 185)
-	dh.Text = "ELEVATOR EXTRACTION COMPLETE // AEGS-9B DEBRIEF"
-	dh.Parent = debriefFrame
+	local gradeWell = Instance.new("Frame")
+	gradeWell.Position = UDim2.fromOffset(16, 44)
+	gradeWell.Size = UDim2.new(1, -32, 0, 68)
+	gradeWell.Parent = debriefFrame
+	RetroTheme.StyleCRTScreen(gradeWell, RetroTheme.Colors.Amber)
 
 	debriefGradeLbl = Instance.new("TextLabel")
-	debriefGradeLbl.Position = UDim2.fromOffset(16, 44)
-	debriefGradeLbl.Size = UDim2.new(1, -32, 0, 64)
+	debriefGradeLbl.Size = UDim2.fromScale(1, 1)
 	debriefGradeLbl.BackgroundTransparency = 1
-	debriefGradeLbl.Font = Enum.Font.Code
-	debriefGradeLbl.TextSize = 48
-	debriefGradeLbl.TextColor3 = Color3.fromRGB(255, 205, 65)
+	debriefGradeLbl.Font = RetroTheme.Font
+	debriefGradeLbl.TextSize = 38
+	debriefGradeLbl.TextColor3 = RetroTheme.Colors.Amber
 	debriefGradeLbl.Text = "RANK: S"
-	debriefGradeLbl.Parent = debriefFrame
+	debriefGradeLbl.Parent = gradeWell
 
 	debriefDetailsLbl = Instance.new("TextLabel")
-	debriefDetailsLbl.Position = UDim2.fromOffset(20, 114)
-	debriefDetailsLbl.Size = UDim2.new(1, -40, 0, 134)
+	debriefDetailsLbl.Position = UDim2.fromOffset(20, 122)
+	debriefDetailsLbl.Size = UDim2.new(1, -40, 0, 152)
 	debriefDetailsLbl.BackgroundTransparency = 1
-	debriefDetailsLbl.Font = Enum.Font.Code
+	debriefDetailsLbl.Font = RetroTheme.Font
 	debriefDetailsLbl.TextSize = 14
 	debriefDetailsLbl.TextWrapped = true
 	debriefDetailsLbl.TextYAlignment = Enum.TextYAlignment.Top
 	debriefDetailsLbl.TextXAlignment = Enum.TextXAlignment.Left
-	debriefDetailsLbl.TextColor3 = Color3.fromRGB(215, 235, 228)
+	debriefDetailsLbl.TextColor3 = RetroTheme.Colors.TextPrimary
 	debriefDetailsLbl.Text = ""
 	debriefDetailsLbl.Parent = debriefFrame
 
 	local closeDebrief = Instance.new("TextButton")
-	closeDebrief.Position = UDim2.fromOffset(16, 258)
-	closeDebrief.Size = UDim2.new(1, -32, 0, 30)
-	closeDebrief.BackgroundColor3 = Color3.fromRGB(36, 78, 66)
-	closeDebrief.Font = Enum.Font.Code
+	closeDebrief.Position = UDim2.fromOffset(16, 284)
+	closeDebrief.Size = UDim2.new(1, -32, 0, 44)
 	closeDebrief.TextSize = 13
-	closeDebrief.TextColor3 = Color3.fromRGB(240, 255, 248)
-	closeDebrief.Text = "CLOSE DEBRIEF"
+	closeDebrief.Text = "[ESC] CLOSE DEBRIEF"
 	closeDebrief.Parent = debriefFrame
+	RetroTheme.StyleButton(closeDebrief, "success", false)
 	closeDebrief.MouseButton1Click:Connect(function()
-		debriefFrame.Visible = false
+		RetroTheme.SetModalVisible(debriefFrame, false)
+	end)
+
+	RetroTheme.RegisterModal("Debrief", function()
+		if debriefFrame.Visible then
+			RetroTheme.SetModalVisible(debriefFrame, false)
+		end
 	end)
 end
 
@@ -276,30 +280,39 @@ function CRTAndDebriefUI.Start()
 			typedCount = tonumber(data.Typed) or 0
 			stageDuration = tonumber(data.Duration) or 7.5
 			stageEndsAt = os.clock() + stageDuration
-			crtTitle.Text = string.format("%s // STAGE %d/%d", string.upper(activeBankId), data.Stage or 1, data.TotalStages or 3)
-			crtStatusLbl.TextColor3 = Color3.fromRGB(175, 205, 196)
+			crtTitle.Text = string.upper(activeBankId) .. " // OVERRIDE"
+			if crtStageLbl then
+				crtStageLbl.Text = string.format("STAGE %d/%d", data.Stage or 1, data.TotalStages or 3)
+			end
+			crtStatusLbl.TextColor3 = RetroTheme.Colors.TextMuted
 			crtStatusLbl.Text = "PC: TYPE COMMAND DIRECTLY | MOBILE: TAP HIGHLIGHTED KEY"
-			crtPanel.Visible = true
+			if not crtPanel.Visible then
+				RetroTheme.SetModalVisible(crtPanel, true)
+			else
+				SoundServiceController.Play2D("UIConfirmBeep", 0.85)
+			end
 			refreshCommandDisplay()
 		elseif data.Type == "CRTProgress" then
 			if activeBankId == tostring(data.BankId) then
 				typedCount = tonumber(data.Typed) or typedCount
 				stageEndsAt = os.clock() + (tonumber(data.Remaining) or 0)
 				if data.Typo then
-					crtStatusLbl.Text = "TYPO! -0.5s PENALTY (STRING PRESERVED)"
-					crtStatusLbl.TextColor3 = Color3.fromRGB(255, 90, 70)
+					crtStatusLbl.Text = "TYPO: -0.5s PENALTY (STRING PRESERVED)"
+					crtStatusLbl.TextColor3 = RetroTheme.Colors.Danger
 				end
 				refreshCommandDisplay()
 			end
 		elseif data.Type == "CRTClosed" then
 			activeBankId = nil
-			crtPanel.Visible = false
+			RetroTheme.SetModalVisible(crtPanel, false)
 		elseif data.Type == "RunDebrief" then
+			SoundServiceController.SetLoopActive("LockdownAlarm", false)
+			SoundServiceController.Play2D("UIConfirmBeep", 1.1)
 			local bd = data.Breakdown or {}
 			debriefGradeLbl.Text = string.format("RANK: %s  (%d PTS)", tostring(data.Grade or "C"), tonumber(data.Score) or 0)
 			debriefDetailsLbl.Text = string.format(
 				"BLACK-BOX TELEMETRY EARNED: +%d\nCLEAR TIME: %ds  |  HARDCORE S-BOARD: %s\n\n" ..
-				"• Base Completion:  +%d\n• Telemetry Reels:  +%d\n• Death Adjustment: %+d\n• Grid Surges:      %+d\n• Time Bonus:       +%d",
+				"- Base Completion:  +%d\n- Telemetry Reels:  +%d\n- Death Adjustment: %+d\n- Grid Surges:      %+d\n- Time Bonus:       +%d",
 				tonumber(data.Telemetry) or 0,
 				tonumber(data.ElapsedSeconds) or 0,
 				if data.HardcoreEligible then "ELIGIBLE" else "DISQUALIFIED",
@@ -309,11 +322,16 @@ function CRTAndDebriefUI.Start()
 				tonumber(bd.SurgePenalty) or 0,
 				tonumber(bd.TimeBonus) or 0
 			)
-			debriefFrame.Visible = true
+			RetroTheme.CloseOtherModals("Debrief")
+			RetroTheme.SetModalVisible(debriefFrame, true)
 		end
 	end)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if debriefFrame.Visible and input.KeyCode == Enum.KeyCode.Escape then
+			RetroTheme.SetModalVisible(debriefFrame, false)
+			return
+		end
 		if not activeBankId then
 			return
 		end
@@ -326,6 +344,7 @@ function CRTAndDebriefUI.Start()
 		end
 		local ch = KEYCODE_TO_CHAR[input.KeyCode]
 		if ch then
+			SoundServiceController.Play2D("CRTKeyClack")
 			actionRemote:FireServer({ Action = "CRTChar", BankId = activeBankId, Char = ch })
 		end
 	end)
@@ -334,6 +353,7 @@ function CRTAndDebriefUI.Start()
 		if activeBankId and stageEndsAt > 0 then
 			local rem = math.max(0, stageEndsAt - os.clock())
 			crtTimerFill.Size = UDim2.fromScale(math.clamp(rem / stageDuration, 0, 1), 1)
+			crtTimerFill.BackgroundColor3 = if rem <= 2.2 then RetroTheme.Colors.Danger else RetroTheme.Colors.Amber
 		end
 	end)
 end

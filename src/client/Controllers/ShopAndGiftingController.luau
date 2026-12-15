@@ -1,7 +1,7 @@
 --!strict
--- Client-side 1970s CRT Aegis Requisition Terminal & Lobby UGC Try-On Rack Controller (M4):
--- Press [B] (or interact with Lobby CRT Terminal) to browse the 48h rotating Black-Box Telemetry
--- cosmetic catalog, Gamepasses, and UGC accessories.
+-- Client-side 1970s CRT Aegis Requisition Terminal & Lobby UGC Try-On Rack Controller (M5 Polished):
+-- Press [B] or tap the bottom-right [B] SHOP dock button to browse the 48h rotating
+-- Black-Box Telemetry cosmetic catalog, Gamepasses, and UGC accessories.
 
 local CollectionService = game:GetService("CollectionService")
 local MarketplaceService = game:GetService("MarketplaceService")
@@ -13,6 +13,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CatalogDefinitions = require(Shared.Config.CatalogDefinitions)
 local Remotes = require(Shared.Net.Remotes)
 
+local SoundServiceController = require(script.Parent.SoundServiceController)
+local RetroTheme = require(script.Parent.Parent.UI.RetroTheme)
+
 local ShopAndGiftingController = {}
 
 local localPlayer = Players.LocalPlayer
@@ -20,7 +23,31 @@ local started = false
 local shopVisible = false
 
 local shopFrame: Frame
-local walletLabel: TextLabel
+local walletLabel: TextLabel?
+local statusBarLabel: TextLabel
+
+local function setStatus(msg: string, color: Color3?)
+	statusBarLabel.Text = msg
+	statusBarLabel.TextColor3 = color or RetroTheme.Colors.TextMuted
+end
+
+local function refreshWallet()
+	local bal = tonumber(localPlayer:GetAttribute("BlackBoxTelemetry")) or 0
+	if walletLabel then
+		walletLabel.Text = string.format("TELEMETRY: %d", bal)
+		walletLabel.TextColor3 = RetroTheme.Colors.Success
+	end
+end
+
+local function setShopVisible(visible: boolean)
+	if visible then
+		RetroTheme.CloseOtherModals("Shop")
+		refreshWallet()
+		setStatus("SELECT AN ITEM TO REQUISITION (COSMETIC ONLY, ZERO P2W)", RetroTheme.Colors.TextMuted)
+	end
+	shopVisible = visible
+	RetroTheme.SetModalVisible(shopFrame, visible)
+end
 
 local function buildUI()
 	local playerGui = localPlayer:WaitForChild("PlayerGui")
@@ -29,112 +56,186 @@ local function buildUI()
 	gui.ResetOnSpawn = false
 	gui.Parent = playerGui
 
+	-- Bottom-right unified dock slot 3: [B] SHOP (112 x 44 desktop, 104 x 44 stacked on compact phone)
+	local shopBtn = Instance.new("TextButton")
+	shopBtn.Name = "ShopDockBtn"
+	shopBtn.AnchorPoint = Vector2.new(1, 1)
+	shopBtn.Position = UDim2.new(1, -290, 1, -18)
+	shopBtn.Size = UDim2.fromOffset(112, 44)
+	shopBtn.TextSize = 12
+	shopBtn.Text = "[B] SHOP"
+	shopBtn.Parent = gui
+	RetroTheme.StyleButton(shopBtn, "accent", false)
+
+	shopBtn.MouseButton1Click:Connect(function()
+		setShopVisible(not shopVisible)
+	end)
+
+	-- Requisition CRT Terminal Modal
 	shopFrame = Instance.new("Frame")
+	shopFrame.Name = "RequisitionTerminal"
 	shopFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 	shopFrame.Position = UDim2.fromScale(0.5, 0.5)
-	shopFrame.Size = UDim2.fromOffset(540, 360)
-	shopFrame.BackgroundColor3 = Color3.fromRGB(10, 16, 15)
-	shopFrame.BackgroundTransparency = 0.04
+	shopFrame.Size = UDim2.fromOffset(564, 420)
 	shopFrame.Visible = false
 	shopFrame.Parent = gui
+	RetroTheme.StylePanel(shopFrame, RetroTheme.Colors.Amber, 7)
 
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 6)
-	c.Parent = shopFrame
-	local s = Instance.new("UIStroke")
-	s.Color = Color3.fromRGB(235, 175, 65)
-	s.Thickness = 2
-	s.Parent = shopFrame
-
-	local title = Instance.new("TextLabel")
-	title.Position = UDim2.fromOffset(14, 10)
-	title.Size = UDim2.new(0.65, 0, 0, 22)
-	title.BackgroundTransparency = 1
-	title.Font = Enum.Font.Code
-	title.TextSize = 15
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.TextColor3 = Color3.fromRGB(245, 185, 70)
-	title.Text = "AEGIS REQUISITION CRT // 48h ROTATING CATALOG"
-	title.Parent = shopFrame
-
-	walletLabel = Instance.new("TextLabel")
-	walletLabel.Position = UDim2.new(0.65, 0, 0, 10)
-	walletLabel.Size = UDim2.new(0.35, -14, 0, 22)
-	walletLabel.BackgroundTransparency = 1
-	walletLabel.Font = Enum.Font.Code
-	walletLabel.TextSize = 13
-	walletLabel.TextXAlignment = Enum.TextXAlignment.Right
-	walletLabel.TextColor3 = Color3.fromRGB(95, 240, 185)
-	walletLabel.Text = "TELEMETRY: 0"
-	walletLabel.Parent = shopFrame
+	_, walletLabel = RetroTheme.MakeHeaderBar(
+		shopFrame,
+		"AEGIS REQUISITION CRT // 48h ROTATION",
+		RetroTheme.Colors.Amber,
+		"TELEMETRY: 0"
+	)
 
 	local listHolder = Instance.new("ScrollingFrame")
 	listHolder.Position = UDim2.fromOffset(14, 42)
-	listHolder.Size = UDim2.new(1, -28, 1, -86)
-	listHolder.BackgroundColor3 = Color3.fromRGB(7, 12, 11)
+	listHolder.Size = UDim2.new(1, -28, 1, -132)
+	listHolder.BackgroundColor3 = RetroTheme.Colors.CRTScreenBg
+	listHolder.BorderSizePixel = 0
 	listHolder.ScrollBarThickness = 6
+	listHolder.ScrollBarImageColor3 = RetroTheme.Colors.Amber
 	listHolder.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	listHolder.CanvasSize = UDim2.new(0, 0, 0, 0)
 	listHolder.Parent = shopFrame
+	RetroTheme.MakeCorner(listHolder, 4)
+	RetroTheme.MakeStroke(listHolder, RetroTheme.Colors.SlotBorder, 1.2, 0.25)
+
+	local listPad = Instance.new("UIPadding")
+	listPad.PaddingTop = UDim.new(0, 8)
+	listPad.PaddingBottom = UDim.new(0, 8)
+	listPad.PaddingLeft = UDim.new(0, 8)
+	listPad.PaddingRight = UDim.new(0, 8)
+	listPad.Parent = listHolder
 
 	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 6)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Padding = UDim.new(0, 8)
 	layout.Parent = listHolder
 
 	local actionRemote = Remotes.GetEvent(Remotes.EventNames.TaskActionRequested)
+	local nextRowOrder = 0
+
+	local function makeCatalogRow(nameText: string, subtitleText: string, priceText: string, variant: RetroTheme.ButtonVariant, onClick: () -> ())
+		nextRowOrder += 1
+		local row = Instance.new("TextButton")
+		row.LayoutOrder = nextRowOrder
+		row.Size = UDim2.new(1, -6, 0, 48)
+		row.Text = ""
+		row.Parent = listHolder
+		RetroTheme.StyleButton(row, variant, false)
+
+		local nameLbl = Instance.new("TextLabel")
+		nameLbl.Position = UDim2.fromOffset(12, 6)
+		nameLbl.Size = UDim2.new(0.68, -12, 0, 18)
+		nameLbl.BackgroundTransparency = 1
+		nameLbl.Font = RetroTheme.Font
+		nameLbl.TextSize = 13
+		nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+		nameLbl.TextColor3 = if variant == "accent" then Color3.fromRGB(255, 224, 150) else RetroTheme.Colors.TextPrimary
+		nameLbl.Text = nameText
+		nameLbl.Parent = row
+
+		local subLbl = Instance.new("TextLabel")
+		subLbl.Position = UDim2.fromOffset(12, 25)
+		subLbl.Size = UDim2.new(0.68, -12, 0, 16)
+		subLbl.BackgroundTransparency = 1
+		subLbl.Font = RetroTheme.Font
+		subLbl.TextSize = 11
+		subLbl.TextXAlignment = Enum.TextXAlignment.Left
+		subLbl.TextColor3 = RetroTheme.Colors.TextMuted
+		subLbl.Text = subtitleText
+		subLbl.Parent = row
+
+		local priceLbl = Instance.new("TextLabel")
+		priceLbl.Position = UDim2.new(0.68, 0, 0, 0)
+		priceLbl.Size = UDim2.new(0.32, -12, 1, 0)
+		priceLbl.BackgroundTransparency = 1
+		priceLbl.Font = RetroTheme.Font
+		priceLbl.TextSize = 13
+		priceLbl.TextXAlignment = Enum.TextXAlignment.Right
+		priceLbl.TextColor3 = if variant == "accent" then RetroTheme.Colors.Amber else RetroTheme.Colors.Success
+		priceLbl.Text = priceText
+		priceLbl.Parent = row
+
+		row.MouseButton1Click:Connect(onClick)
+	end
 
 	-- 1. 48h Rotating Telemetry Cosmetics
 	for _, item in ipairs(CatalogDefinitions.GetActiveRotation()) do
-		local row = Instance.new("TextButton")
-		row.Size = UDim2.new(1, -10, 0, 38)
-		row.BackgroundColor3 = Color3.fromRGB(18, 28, 26)
-		row.Font = Enum.Font.Code
-		row.TextSize = 13
-		row.TextXAlignment = Enum.TextXAlignment.Left
-		row.TextColor3 = Color3.fromRGB(215, 238, 228)
-		row.Text = string.format("  [TELEMETRY: %d]  %s — %s", item.TelemetryPrice or 0, item.DisplayName, item.Category)
-		row.Parent = listHolder
-		row.MouseButton1Click:Connect(function()
-			actionRemote:FireServer({ Action = "BuyTelemetryCosmetic", Key = item.Key })
-		end)
+		local price = item.TelemetryPrice or 0
+		makeCatalogRow(
+			item.DisplayName,
+			"CATEGORY: " .. string.upper(item.Category),
+			string.format("%d TELEMETRY", price),
+			"default",
+			function()
+				local bal = tonumber(localPlayer:GetAttribute("BlackBoxTelemetry")) or 0
+				if bal < price then
+					setStatus(string.format("INSUFFICIENT TELEMETRY (NEED %d, HAVE %d)", price, bal), RetroTheme.Colors.Danger)
+				else
+					setStatus("DISPATCHING REQUISITION ORDER...", RetroTheme.Colors.Teal)
+					SoundServiceController.Play2D("UIConfirmBeep", 0.85)
+				end
+				actionRemote:FireServer({ Action = "BuyTelemetryCosmetic", Key = item.Key })
+			end
+		)
 	end
 
 	-- 2. Robux Gamepasses (Non-P2W)
 	for _, pass in pairs(CatalogDefinitions.Gamepasses) do
-		local row = Instance.new("TextButton")
-		row.Size = UDim2.new(1, -10, 0, 38)
-		row.BackgroundColor3 = Color3.fromRGB(28, 24, 16)
-		row.Font = Enum.Font.Code
-		row.TextSize = 13
-		row.TextXAlignment = Enum.TextXAlignment.Left
-		row.TextColor3 = Color3.fromRGB(255, 205, 95)
-		row.Text = string.format("  [%d R$ PASS]  %s", pass.RobuxPrice or 0, pass.DisplayName)
-		row.Parent = listHolder
-		row.MouseButton1Click:Connect(function()
-			if pass.Id > 0 then
-				MarketplaceService:PromptGamePassPurchase(localPlayer, pass.Id)
+		makeCatalogRow(
+			pass.DisplayName,
+			"AEGIS CLEARANCE PASS (NON-P2W)",
+			string.format("%d R$", pass.RobuxPrice or 0),
+			"accent",
+			function()
+				if pass.Id > 0 then
+					MarketplaceService:PromptGamePassPurchase(localPlayer, pass.Id)
+				else
+					setStatus("STUDIO TEST MODE: GAMEPASS ID PENDING ROBLOX PUBLISH", RetroTheme.Colors.Amber)
+				end
 			end
-		end)
+		)
 	end
 
+	statusBarLabel = Instance.new("TextLabel")
+	statusBarLabel.Position = UDim2.new(0, 14, 1, -82)
+	statusBarLabel.Size = UDim2.new(1, -28, 0, 20)
+	statusBarLabel.BackgroundTransparency = 1
+	statusBarLabel.Font = RetroTheme.Font
+	statusBarLabel.TextSize = 11
+	statusBarLabel.TextXAlignment = Enum.TextXAlignment.Left
+	statusBarLabel.TextColor3 = RetroTheme.Colors.TextMuted
+	statusBarLabel.Text = "SELECT AN ITEM TO REQUISITION (COSMETIC ONLY, ZERO P2W)"
+	statusBarLabel.Parent = shopFrame
+
 	local closeBtn = Instance.new("TextButton")
-	closeBtn.Position = UDim2.new(0, 14, 1, -36)
-	closeBtn.Size = UDim2.new(1, -28, 0, 26)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(64, 24, 22)
-	closeBtn.Font = Enum.Font.Code
+	closeBtn.Position = UDim2.new(0, 14, 1, -56)
+	closeBtn.Size = UDim2.new(1, -28, 0, 44)
 	closeBtn.TextSize = 12
-	closeBtn.TextColor3 = Color3.fromRGB(255, 215, 210)
 	closeBtn.Text = "[B] / [ESC] CLOSE REQUISITION TERMINAL"
 	closeBtn.Parent = shopFrame
+	RetroTheme.StyleButton(closeBtn, "danger", false)
 	closeBtn.MouseButton1Click:Connect(function()
-		shopVisible = false
-		shopFrame.Visible = false
+		setShopVisible(false)
 	end)
-end
 
-local function refreshWallet()
-	local bal = tonumber(localPlayer:GetAttribute("BlackBoxTelemetry")) or 0
-	walletLabel.Text = string.format("TELEMETRY: %d", bal)
+	RetroTheme.RegisterModal("Shop", function()
+		if shopVisible then
+			setShopVisible(false)
+		end
+	end)
+
+	RetroTheme.AttachResponsiveScale(gui, function(compact: boolean)
+		if compact then
+			shopBtn.Position = UDim2.new(1, -14, 1, -118)
+			shopBtn.Size = UDim2.fromOffset(104, 44)
+		else
+			shopBtn.Position = UDim2.new(1, -290, 1, -18)
+			shopBtn.Size = UDim2.fromOffset(112, 44)
+		end
+	end)
 end
 
 function ShopAndGiftingController.Start()
@@ -147,11 +248,11 @@ function ShopAndGiftingController.Start()
 	refreshWallet()
 	localPlayer:GetAttributeChangedSignal("BlackBoxTelemetry"):Connect(refreshWallet)
 
-	-- Bind Lobby UGC Try-On Rack & CRT Terminal prompts
 	local function bindUGC(inst: Instance)
 		local prompt = inst:FindFirstChildWhichIsA("ProximityPrompt", true)
 		if prompt then
 			prompt.Triggered:Connect(function()
+				SoundServiceController.Play2D("UIButtonClick")
 				local key = tostring(inst:GetAttribute("UGCKey") or "")
 				local entry = CatalogDefinitions.UGCAccessories[key]
 				if entry and entry.Id > 0 then
@@ -170,12 +271,10 @@ function ShopAndGiftingController.Start()
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.B then
-			shopVisible = not shopVisible
-			shopFrame.Visible = shopVisible
-			refreshWallet()
+			SoundServiceController.Play2D("UIButtonClick", 0.7)
+			setShopVisible(not shopVisible)
 		elseif input.KeyCode == Enum.KeyCode.Escape and shopVisible then
-			shopVisible = false
-			shopFrame.Visible = false
+			setShopVisible(false)
 		end
 	end)
 end
