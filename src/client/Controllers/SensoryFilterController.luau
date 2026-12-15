@@ -1,9 +1,9 @@
 --!strict
--- Client-side Split-Sense Sensory Filter Controller & Diegetic Rig HUD:
--- - Acoustic: 18-stud monochrome static DepthOfField + through-wall 3D sonar pulse rings
--- - Optic: UV beam toggle (F / button), reveals UVRevealable glyphs, displays 4.0s heat bar
+-- Client-side Split-Sense Sensory Filter Controller & Diegetic Rig HUD (M5 Polished):
+-- - Acoustic: 18-stud monochrome static DepthOfField + through-wall 3D sonar pulse rings + 3D SonarPing audio
+-- - Optic: UV beam toggle (F / button), reveals UVRevealable glyphs, 4.0s heat bar + OpticFanHum & OpticOverheatHiss
 -- - Lineman: Dim helmet lamp indicator + 0.88x carry speed badge
--- - Solo Hot-Swap: Keys 1 / 2 / 3 (or touch buttons) with 1.5s analog relay lockout bar
+-- - Solo Hot-Swap: Keys 1 / 2 / 3 (or touch buttons) with 1.5s analog relay lockout bar + RigHotSwapClick audio
 
 local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
@@ -17,17 +17,24 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RigDefinitions = require(Shared.Config.RigDefinitions)
 local Remotes = require(Shared.Net.Remotes)
 
+local SoundServiceController = require(script.Parent.SoundServiceController)
+local RetroTheme = require(script.Parent.Parent.UI.RetroTheme)
+
 local SensoryFilterController = {}
 
 local localPlayer = Players.LocalPlayer
 local started = false
+local wasOverheated = false
 
 local acousticCC: ColorCorrectionEffect
 local acousticDOF: DepthOfFieldEffect
 local opticCC: ColorCorrectionEffect
 
 local hudGui: ScreenGui
+local rigPanel: Frame
 local roleTitleLabel: TextLabel
+local roleRightReadout: TextLabel?
+local statusLed: Frame
 local statusLabel: TextLabel
 local heatBarFill: Frame
 local heatBarFrame: Frame
@@ -35,6 +42,8 @@ local switchBarFill: Frame
 local switchBarFrame: Frame
 local hotSwapRow: Frame
 local uvToggleBtn: TextButton
+local muteDockBtn: TextButton
+local isCompactLayout = false
 local hotSwapButtons: { [string]: TextButton } = {}
 
 local function ensureLightingEffects()
@@ -59,7 +68,7 @@ local function ensureLightingEffects()
 		acousticDOF = Instance.new("DepthOfFieldEffect")
 		acousticDOF.Name = "DeadAir_AcousticDOF"
 		acousticDOF.FocusDistance = 10
-		acousticDOF.InFocusRadius = 14 -- ~18 stud sharp radius
+		acousticDOF.InFocusRadius = 14
 		acousticDOF.FarIntensity = 0.88
 		acousticDOF.NearIntensity = 0
 		acousticDOF.Enabled = false
@@ -91,6 +100,8 @@ local function updateUVRevealables(reveal: boolean)
 end
 
 local function spawnSonarRing(position: Vector3, label: string, kind: string)
+	SoundServiceController.Play3D("SonarPing", position, if kind == "Threat" then 1.0 else 0.72)
+
 	local anchor = Instance.new("Part")
 	anchor.Name = "SonarPulseAnchor"
 	anchor.Anchored = true
@@ -114,28 +125,26 @@ local function spawnSonarRing(position: Vector3, label: string, kind: string)
 	ring.BackgroundTransparency = 1
 	ring.Parent = bb
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(1, 0)
-	corner.Parent = ring
+	RetroTheme.MakeCorner(ring, 99)
 
 	local stroke = Instance.new("UIStroke")
 	stroke.Thickness = 2.5
-	stroke.Color = if kind == "Threat" then Color3.fromRGB(255, 130, 50) else RigDefinitions.Acoustic.SonarRingColor
+	stroke.Color = if kind == "Threat" then RetroTheme.Colors.Amber else RigDefinitions.Acoustic.SonarRingColor
 	stroke.Transparency = 0.1
 	stroke.Parent = ring
 
 	local tag = Instance.new("TextLabel")
-	tag.Size = UDim2.fromOffset(140, 18)
-	tag.Position = UDim2.new(0.5, -70, 1, 4)
+	tag.Size = UDim2.fromOffset(150, 18)
+	tag.Position = UDim2.new(0.5, -75, 1, 4)
 	tag.BackgroundTransparency = 1
-	tag.Font = Enum.Font.Code
+	tag.Font = RetroTheme.Font
 	tag.TextSize = 11
 	tag.TextColor3 = stroke.Color
 	tag.Text = string.upper(label)
 	tag.Parent = ring
 
 	local tween = TweenService:Create(bb, TweenInfo.new(1.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = UDim2.fromOffset(110, 110),
+		Size = UDim2.fromOffset(112, 112),
 	})
 	local fade = TweenService:Create(stroke, TweenInfo.new(1.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
 		Transparency = 1,
@@ -161,84 +170,78 @@ local function buildDiegeticHUD()
 	hudGui.IgnoreGuiInset = false
 	hudGui.Parent = playerGui
 
-	local panel = Instance.new("Frame")
-	panel.Name = "RigPanel"
-	panel.AnchorPoint = Vector2.new(0, 1)
-	panel.Position = UDim2.new(0, 18, 1, -18)
-	panel.Size = UDim2.fromOffset(310, 134)
-	panel.BackgroundColor3 = Color3.fromRGB(12, 18, 17)
-	panel.BackgroundTransparency = 0.18
-	panel.Parent = hudGui
+	rigPanel = Instance.new("Frame")
+	rigPanel.Name = "RigPanel"
+	rigPanel.AnchorPoint = Vector2.new(0, 1)
+	rigPanel.Position = UDim2.new(0, 18, 1, -18)
+	rigPanel.Size = UDim2.fromOffset(332, 182)
+	rigPanel.Parent = hudGui
+	RetroTheme.StylePanel(rigPanel, RetroTheme.Colors.SlotBorder, 6)
 
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(68, 112, 102)
-	stroke.Thickness = 1.5
-	stroke.Parent = panel
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 4)
-	corner.Parent = panel
-
-	roleTitleLabel = Instance.new("TextLabel")
-	roleTitleLabel.Position = UDim2.fromOffset(12, 8)
-	roleTitleLabel.Size = UDim2.new(1, -24, 0, 22)
-	roleTitleLabel.BackgroundTransparency = 1
-	roleTitleLabel.Font = Enum.Font.Code
-	roleTitleLabel.TextSize = 15
-	roleTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-	roleTitleLabel.TextColor3 = Color3.fromRGB(140, 235, 200)
-	roleTitleLabel.Text = "RIG: INITIALIZING..."
-	roleTitleLabel.Parent = panel
+	roleTitleLabel, roleRightReadout, statusLed = RetroTheme.MakeHeaderBar(
+		rigPanel,
+		"RIG // INITIALIZING",
+		RetroTheme.Colors.Teal,
+		"CH-9B"
+	)
 
 	statusLabel = Instance.new("TextLabel")
-	statusLabel.Position = UDim2.fromOffset(12, 30)
-	statusLabel.Size = UDim2.new(1, -24, 0, 20)
+	statusLabel.Position = UDim2.fromOffset(12, 38)
+	statusLabel.Size = UDim2.new(1, -24, 0, 18)
 	statusLabel.BackgroundTransparency = 1
-	statusLabel.Font = Enum.Font.Code
+	statusLabel.Font = RetroTheme.Font
 	statusLabel.TextSize = 12
 	statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-	statusLabel.TextColor3 = Color3.fromRGB(185, 205, 198)
+	statusLabel.TextColor3 = RetroTheme.Colors.TextMuted
 	statusLabel.Text = "STANDBY"
-	statusLabel.Parent = panel
+	statusLabel.Parent = rigPanel
 
 	-- Optic UV Heat Gauge
 	heatBarFrame = Instance.new("Frame")
-	heatBarFrame.Position = UDim2.fromOffset(12, 54)
+	heatBarFrame.Position = UDim2.fromOffset(12, 60)
 	heatBarFrame.Size = UDim2.new(1, -24, 0, 10)
-	heatBarFrame.BackgroundColor3 = Color3.fromRGB(26, 32, 32)
+	heatBarFrame.BackgroundColor3 = RetroTheme.Colors.CRTScreenBg
+	heatBarFrame.BorderSizePixel = 0
 	heatBarFrame.Visible = false
-	heatBarFrame.Parent = panel
+	heatBarFrame.Parent = rigPanel
+	RetroTheme.MakeCorner(heatBarFrame, 3)
+	RetroTheme.MakeStroke(heatBarFrame, RetroTheme.Colors.SlotBorder, 1, 0.35)
 
 	heatBarFill = Instance.new("Frame")
 	heatBarFill.Size = UDim2.fromScale(0, 1)
-	heatBarFill.BackgroundColor3 = Color3.fromRGB(165, 110, 255)
+	heatBarFill.BackgroundColor3 = RetroTheme.Colors.Violet
 	heatBarFill.BorderSizePixel = 0
 	heatBarFill.Parent = heatBarFrame
+	RetroTheme.MakeCorner(heatBarFill, 3)
 
 	-- Analog Hot-Swap 1.5s Relay Lockout Bar
 	switchBarFrame = Instance.new("Frame")
-	switchBarFrame.Position = UDim2.fromOffset(12, 68)
+	switchBarFrame.Position = UDim2.fromOffset(12, 62)
 	switchBarFrame.Size = UDim2.new(1, -24, 0, 8)
-	switchBarFrame.BackgroundColor3 = Color3.fromRGB(26, 32, 32)
+	switchBarFrame.BackgroundColor3 = RetroTheme.Colors.CRTScreenBg
+	switchBarFrame.BorderSizePixel = 0
 	switchBarFrame.Visible = false
-	switchBarFrame.Parent = panel
+	switchBarFrame.Parent = rigPanel
+	RetroTheme.MakeCorner(switchBarFrame, 3)
 
 	switchBarFill = Instance.new("Frame")
 	switchBarFill.Size = UDim2.fromScale(0, 1)
-	switchBarFill.BackgroundColor3 = Color3.fromRGB(245, 175, 55)
+	switchBarFill.BackgroundColor3 = RetroTheme.Colors.Amber
 	switchBarFill.BorderSizePixel = 0
 	switchBarFill.Parent = switchBarFrame
+	RetroTheme.MakeCorner(switchBarFill, 3)
 
-	-- Solo Hot-Swap Module Buttons (1 / 2 / 3)
+	-- Solo Hot-Swap Module Buttons (1 / 2 / 3) — 44px mobile touch height
 	hotSwapRow = Instance.new("Frame")
-	hotSwapRow.Position = UDim2.fromOffset(12, 82)
-	hotSwapRow.Size = UDim2.new(1, -24, 0, 22)
+	hotSwapRow.Position = UDim2.fromOffset(12, 78)
+	hotSwapRow.Size = UDim2.new(1, -24, 0, 44)
 	hotSwapRow.BackgroundTransparency = 1
 	hotSwapRow.Visible = false
-	hotSwapRow.Parent = panel
+	hotSwapRow.Parent = rigPanel
 
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Horizontal
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Padding = UDim.new(0, 6)
 	layout.Parent = hotSwapRow
 
@@ -246,13 +249,12 @@ local function buildDiegeticHUD()
 	for i, modName in ipairs(RigDefinitions.HotSwapModules) do
 		local btn = Instance.new("TextButton")
 		btn.Name = "Btn_" .. modName
-		btn.Size = UDim2.new(0.32, 0, 1, 0)
-		btn.BackgroundColor3 = Color3.fromRGB(24, 34, 32)
-		btn.Font = Enum.Font.Code
+		btn.LayoutOrder = i
+		btn.Size = UDim2.new(0.333, -4, 1, 0)
 		btn.TextSize = 11
-		btn.TextColor3 = Color3.fromRGB(210, 225, 220)
 		btn.Text = string.format("[%d] %s", i, string.upper(modName))
 		btn.Parent = hotSwapRow
+		RetroTheme.StyleButton(btn, "default", true)
 
 		btn.MouseButton1Click:Connect(function()
 			switchRemote:FireServer(modName)
@@ -260,21 +262,49 @@ local function buildDiegeticHUD()
 		hotSwapButtons[modName] = btn
 	end
 
-	-- Optic UV Toggle Button (PC: F key, Mobile: Tap)
+	-- Optic UV Toggle Button (PC: F key, Mobile: Tap, 44px touch height)
 	uvToggleBtn = Instance.new("TextButton")
-	uvToggleBtn.Position = UDim2.fromOffset(12, 108)
-	uvToggleBtn.Size = UDim2.new(1, -24, 0, 20)
-	uvToggleBtn.BackgroundColor3 = Color3.fromRGB(48, 32, 74)
-	uvToggleBtn.Font = Enum.Font.Code
-	uvToggleBtn.TextSize = 11
-	uvToggleBtn.TextColor3 = Color3.fromRGB(230, 215, 255)
-	uvToggleBtn.Text = "[F] TOGGLE UV SPECTROMETER"
+	uvToggleBtn.Position = UDim2.fromOffset(12, 128)
+	uvToggleBtn.Size = UDim2.new(1, -24, 0, 44)
+	uvToggleBtn.TextSize = 12
+	uvToggleBtn.Text = "[F] ACTIVATE UV BEAM"
 	uvToggleBtn.Visible = false
-	uvToggleBtn.Parent = panel
+	uvToggleBtn.Parent = rigPanel
+	RetroTheme.StyleButton(uvToggleBtn, "violet", false)
 
 	uvToggleBtn.MouseButton1Click:Connect(function()
 		local active = localPlayer:GetAttribute("IsOpticBeamActive") == true
 		Remotes.GetEvent(Remotes.EventNames.OpticBeamToggled):FireServer(not active)
+	end)
+
+	-- Bottom-right unified dock slot 4: [M] Ambient Mute toggle (44px height, stacks vertically on compact phones)
+	muteDockBtn = Instance.new("TextButton")
+	muteDockBtn.Name = "AudioMuteDockBtn"
+	muteDockBtn.AnchorPoint = Vector2.new(1, 1)
+	muteDockBtn.Position = UDim2.new(1, -412, 1, -18)
+	muteDockBtn.Size = UDim2.fromOffset(102, 44)
+	muteDockBtn.TextSize = 11
+	muteDockBtn.Text = "[M] AMB: ON"
+	muteDockBtn.Parent = hudGui
+	RetroTheme.StyleButton(muteDockBtn, "default", false)
+
+	muteDockBtn.MouseButton1Click:Connect(function()
+		local muted = SoundServiceController.ToggleAmbientMute()
+		muteDockBtn.Text = if muted then "[M] AMB: OFF" else "[M] AMB: ON"
+		muteDockBtn.TextColor3 = if muted then RetroTheme.Colors.Amber else RetroTheme.Colors.TextPrimary
+	end)
+
+	RetroTheme.AttachResponsiveScale(hudGui, function(compact: boolean)
+		isCompactLayout = compact
+		if compact then
+			rigPanel.Position = UDim2.new(0, 12, 1, -14)
+			muteDockBtn.Position = UDim2.new(1, -14, 1, -170)
+			muteDockBtn.Size = UDim2.fromOffset(104, 44)
+		else
+			rigPanel.Position = UDim2.new(0, 18, 1, -18)
+			muteDockBtn.Position = UDim2.new(1, -412, 1, -18)
+			muteDockBtn.Size = UDim2.fromOffset(102, 44)
+		end
 	end)
 end
 
@@ -286,7 +316,7 @@ local function refreshFromAttributes()
 	local isBeamOn = localPlayer:GetAttribute("IsOpticBeamActive") == true
 	local heat = tonumber(localPlayer:GetAttribute("HeatLevel")) or 0
 
-	-- Apply client sensory filters
+	-- Apply client sensory filters & Optic audio loops
 	local acousticActive = (effective == "Acoustic") and not isSwitching
 	acousticCC.Enabled = acousticActive
 	acousticDOF.Enabled = acousticActive
@@ -294,54 +324,91 @@ local function refreshFromAttributes()
 	local opticActive = (effective == "Optic") and isBeamOn and not isSwitching and not isOverheated
 	opticCC.Enabled = opticActive
 	updateUVRevealables(opticActive)
+	SoundServiceController.SetLoopActive("OpticFanHum", opticActive)
 
-	-- Update HUD
+	if isOverheated and not wasOverheated then
+		SoundServiceController.Play2D("OpticOverheatHiss")
+	end
+	wasOverheated = isOverheated
+
+	-- Update HUD header & LED
 	local meta = RigDefinitions.Roles[effective :: RigDefinitions.RigRole] or RigDefinitions.Roles.HotSwap
 	if activeRole == "HotSwap" then
-		roleTitleLabel.Text = "HOT-SWAP // " .. meta.DisplayName
+		roleTitleLabel.Text = "HOT-SWAP // " .. string.upper(meta.DisplayName)
 	else
-		roleTitleLabel.Text = meta.DisplayName .. " (" .. meta.Title .. ")"
+		roleTitleLabel.Text = string.upper(meta.DisplayName) .. " (" .. string.upper(meta.Title) .. ")"
 	end
 	roleTitleLabel.TextColor3 = meta.AccentColor
+	statusLed.BackgroundColor3 = if isOverheated
+		then RetroTheme.Colors.Danger
+		elseif isSwitching then RetroTheme.Colors.Amber
+		else meta.AccentColor
+
+	if roleRightReadout then
+		if effective == "Optic" then
+			roleRightReadout.Text = string.format("HEAT %d%%", math.floor(heat + 0.5))
+			roleRightReadout.TextColor3 = if isOverheated or heat >= 80
+				then RetroTheme.Colors.Danger
+				else RetroTheme.Colors.Violet
+		elseif effective == "Acoustic" then
+			roleRightReadout.Text = "60s SONAR"
+			roleRightReadout.TextColor3 = RetroTheme.Colors.Teal
+		elseif effective == "Lineman" then
+			roleRightReadout.Text = "0.88x PACE"
+			roleRightReadout.TextColor3 = RetroTheme.Colors.Amber
+		else
+			roleRightReadout.Text = "ONLINE"
+			roleRightReadout.TextColor3 = RetroTheme.Colors.Teal
+		end
+	end
 
 	if isSwitching then
 		statusLabel.Text = "RELAY SWITCHING... (1.5s LOCKOUT)"
-		statusLabel.TextColor3 = Color3.fromRGB(245, 175, 55)
+		statusLabel.TextColor3 = RetroTheme.Colors.Amber
 	elseif effective == "Optic" then
 		if isOverheated then
-			statusLabel.Text = "UV OVERHEATED! COOLING (5.0s LOCK)"
-			statusLabel.TextColor3 = Color3.fromRGB(255, 100, 80)
+			statusLabel.Text = "UV OVERHEATED: COOLING (5.0s LOCK)"
+			statusLabel.TextColor3 = RetroTheme.Colors.Danger
 		elseif isBeamOn then
-			statusLabel.Text = string.format("UV BEAM ACTIVE (55 dB FAN) | HEAT %d%%", heat)
-			statusLabel.TextColor3 = Color3.fromRGB(190, 145, 255)
+			statusLabel.Text = "UV BEAM ACTIVE (55 dB FAN NOISE)"
+			statusLabel.TextColor3 = RetroTheme.Colors.Violet
 		else
 			statusLabel.Text = "UV STANDBY | PRESS [F] TO SCAN"
-			statusLabel.TextColor3 = Color3.fromRGB(185, 205, 198)
+			statusLabel.TextColor3 = RetroTheme.Colors.TextMuted
 		end
 	elseif effective == "Acoustic" then
-		statusLabel.Text = "SONAR ACTIVE (60s RANGE) | VISION STATIC"
-		statusLabel.TextColor3 = Color3.fromRGB(95, 235, 195)
+		statusLabel.Text = "SONAR ECHO ACTIVE | VISION STATIC"
+		statusLabel.TextColor3 = RetroTheme.Colors.Teal
 	elseif effective == "Lineman" then
-		statusLabel.Text = "GROUNDING TOOLS READY | 0.88x SPEED"
-		statusLabel.TextColor3 = Color3.fromRGB(245, 168, 52)
+		statusLabel.Text = "GROUNDING CLAMPS & TOOLS READY"
+		statusLabel.TextColor3 = RetroTheme.Colors.Amber
 	else
 		statusLabel.Text = "SWITCHBOARD TERMINAL READY"
-		statusLabel.TextColor3 = Color3.fromRGB(115, 210, 195)
+		statusLabel.TextColor3 = RetroTheme.Colors.Teal
 	end
 
-	heatBarFrame.Visible = (effective == "Optic")
+	heatBarFrame.Visible = (effective == "Optic") and not isSwitching
 	heatBarFill.Size = UDim2.fromScale(math.clamp(heat / 100, 0, 1), 1)
-	heatBarFill.BackgroundColor3 = if isOverheated then Color3.fromRGB(255, 90, 70) else Color3.fromRGB(165, 110, 255)
+	heatBarFill.BackgroundColor3 = if isOverheated or heat >= 85
+		then RetroTheme.Colors.Danger
+		else RetroTheme.Colors.Violet
 
-	hotSwapRow.Visible = (activeRole == "HotSwap")
+	local showHotSwap = (activeRole == "HotSwap")
+	local showUVBtn = (effective == "Optic") and not isSwitching
+	hotSwapRow.Visible = showHotSwap
+	uvToggleBtn.Visible = showUVBtn
+	uvToggleBtn.Text = if isBeamOn then "[F] DEACTIVATE UV BEAM" else "[F] ACTIVATE UV BEAM"
+
+	-- Compact height & width cleanly across desktop and narrow phone screens
+	local targetWidth = if isCompactLayout then 284 else 332
+	local targetHeight = if showUVBtn then 182 elseif showHotSwap then 132 else 84
+	rigPanel.Size = UDim2.fromOffset(targetWidth, targetHeight)
+
 	for modName, btn in pairs(hotSwapButtons) do
 		local isCurrent = (effective == modName)
-		btn.BackgroundColor3 = if isCurrent then Color3.fromRGB(48, 84, 74) else Color3.fromRGB(22, 30, 28)
-		btn.TextColor3 = if isCurrent then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(165, 185, 178)
+		btn.BackgroundColor3 = if isCurrent then RetroTheme.Colors.SlotActive else RetroTheme.Colors.SlotBg
+		btn.TextColor3 = if isCurrent then Color3.fromRGB(245, 255, 250) else RetroTheme.Colors.TextMuted
 	end
-
-	uvToggleBtn.Visible = (effective == "Optic") and not isSwitching
-	uvToggleBtn.Text = if isBeamOn then "[F] DEACTIVATE UV BEAM" else "[F] ACTIVATE UV BEAM"
 end
 
 function SensoryFilterController.Start()
@@ -357,6 +424,7 @@ function SensoryFilterController.Start()
 	stateRemote.OnClientEvent:Connect(function(payload: any)
 		refreshFromAttributes()
 		if typeof(payload) == "table" and payload.IsSwitching then
+			SoundServiceController.Play2D("RigHotSwapClick")
 			switchBarFrame.Visible = true
 			switchBarFill.Size = UDim2.fromScale(0, 1)
 			local duration = tonumber(payload.SwitchDuration) or RigDefinitions.HotSwapSwitchDelay
@@ -376,7 +444,6 @@ function SensoryFilterController.Start()
 		spawnSonarRing(payload.Position, tostring(payload.Label or "SIGNAL"), tostring(payload.Kind or "Machinery"))
 	end)
 
-	-- Keyboard bindings: 1/2/3 for Solo Hot-Swap, F for Optic UV Beam
 	local switchRemote = Remotes.GetEvent(Remotes.EventNames.RigSwitchRequested)
 	local opticRemote = Remotes.GetEvent(Remotes.EventNames.OpticBeamToggled)
 
@@ -392,11 +459,18 @@ function SensoryFilterController.Start()
 			switchRemote:FireServer("Lineman")
 		elseif input.KeyCode == Enum.KeyCode.F then
 			local active = localPlayer:GetAttribute("IsOpticBeamActive") == true
+			SoundServiceController.Play2D("UIButtonClick", 0.8)
 			opticRemote:FireServer(not active)
+		elseif input.KeyCode == Enum.KeyCode.M then
+			local muted = SoundServiceController.ToggleAmbientMute()
+			SoundServiceController.Play2D("UIButtonClick", 0.7)
+			if muteDockBtn then
+				muteDockBtn.Text = if muted then "[M] AMB: OFF" else "[M] AMB: ON"
+				muteDockBtn.TextColor3 = if muted then RetroTheme.Colors.Amber else RetroTheme.Colors.TextPrimary
+			end
 		end
 	end)
 
-	-- Refresh smoothly on attribute changes (heat ticks, overheat recovery)
 	RunService.RenderStepped:Connect(refreshFromAttributes)
 	refreshFromAttributes()
 end

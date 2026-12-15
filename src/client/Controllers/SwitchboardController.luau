@@ -1,17 +1,15 @@
 --!strict
--- Client-side Switchboard Rail-Car Console & Solo Handheld Pager Controller (M3A):
--- Press [G] (Solo/Field Pager quick-glance) or interact with the Armored Rail-Car Console
--- to inspect Sector 2 CCTV feeds, live Cantor Waveform Analyzer (flat-top synthetic spike),
--- and Rail-Car O2 level.
+-- Client-side Switchboard Rail-Car Console & Solo Handheld Pager Controller (M5 Polished):
+-- Press [G] (or tap bottom-right [G] PAGER dock button) to inspect Sector 2 CCTV feeds
+-- and live 16-bar Cantor Waveform Analyzer (flat-top synthetic spike detection).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Remotes = require(Shared.Net.Remotes)
+local SoundServiceController = require(script.Parent.SoundServiceController)
+local RetroTheme = require(script.Parent.Parent.UI.RetroTheme)
 
 local SwitchboardController = {}
 
@@ -24,6 +22,7 @@ local camIdx = 1
 
 local panel: Frame
 local camTitleLbl: TextLabel
+local camCountLbl: TextLabel?
 local waveStatusLbl: TextLabel
 local waveBars: { Frame } = {}
 
@@ -54,21 +53,31 @@ local function applyCam()
 		refreshCams()
 	end
 	if #cams == 0 then
+		camTitleLbl.Text = "SWITCHBOARD // NO SECTOR 2 FEED"
+		if camCountLbl then
+			camCountLbl.Text = "OFFLINE"
+		end
 		return
 	end
 	camIdx = ((camIdx - 1) % #cams) + 1
 	local target = cams[camIdx]
 	cam.CameraType = Enum.CameraType.Scriptable
 	cam.CFrame = target.CFrame
-	camTitleLbl.Text = string.format("SWITCHBOARD CCTV // %s (%d/%d)", tostring(target:GetAttribute("CamLabel") or target.Name), camIdx, #cams)
+	camTitleLbl.Text = "SWITCHBOARD // " .. string.upper(tostring(target:GetAttribute("CamLabel") or target.Name))
+	if camCountLbl then
+		camCountLbl.Text = string.format("CAM %d/%d", camIdx, #cams)
+	end
 end
 
 local function setConsoleOpen(open: boolean)
 	if localPlayer:GetAttribute("PlayerStatus") ~= "Alive" then
 		open = false
 	end
+	if open then
+		RetroTheme.CloseOtherModals("Switchboard")
+	end
 	consoleOpen = open
-	panel.Visible = open
+	RetroTheme.SetModalVisible(panel, open)
 	applyCam()
 end
 
@@ -79,25 +88,16 @@ local function buildUI()
 	gui.ResetOnSpawn = false
 	gui.Parent = playerGui
 
-	-- Bottom-right Pager quick button (above Callout button)
+	-- Bottom-right unified dock slot 2: [G] PAGER (126 x 44 desktop, 104 x 44 stacked on compact phone)
 	local pagerBtn = Instance.new("TextButton")
+	pagerBtn.Name = "PagerDockBtn"
 	pagerBtn.AnchorPoint = Vector2.new(1, 1)
-	pagerBtn.Position = UDim2.new(1, -172, 1, -18)
-	pagerBtn.Size = UDim2.fromOffset(156, 36)
-	pagerBtn.BackgroundColor3 = Color3.fromRGB(16, 26, 24)
-	pagerBtn.Font = Enum.Font.Code
+	pagerBtn.Position = UDim2.new(1, -154, 1, -18)
+	pagerBtn.Size = UDim2.fromOffset(126, 44)
 	pagerBtn.TextSize = 12
-	pagerBtn.TextColor3 = Color3.fromRGB(115, 225, 210)
-	pagerBtn.Text = "[G] PAGER / CCTV"
+	pagerBtn.Text = "[G] PAGER"
 	pagerBtn.Parent = gui
-
-	local pc = Instance.new("UICorner")
-	pc.CornerRadius = UDim.new(0, 4)
-	pc.Parent = pagerBtn
-	local ps = Instance.new("UIStroke")
-	ps.Color = Color3.fromRGB(65, 130, 125)
-	ps.Thickness = 1.5
-	ps.Parent = pagerBtn
+	RetroTheme.StyleButton(pagerBtn, "default", false)
 
 	pagerBtn.MouseButton1Click:Connect(function()
 		setConsoleOpen(not consoleOpen)
@@ -105,52 +105,27 @@ local function buildUI()
 
 	-- Switchboard CCTV + Cantor Waveform Analyzer Panel (Bottom-Center)
 	panel = Instance.new("Frame")
+	panel.Name = "SwitchboardPanel"
 	panel.AnchorPoint = Vector2.new(0.5, 1)
-	panel.Position = UDim2.new(0.5, 0, 1, -24)
-	panel.Size = UDim2.fromOffset(480, 152)
-	panel.BackgroundColor3 = Color3.fromRGB(10, 16, 16)
-	panel.BackgroundTransparency = 0.08
+	panel.Position = UDim2.new(0.5, 0, 1, -74)
+	panel.Size = UDim2.fromOffset(504, 182)
 	panel.Visible = false
 	panel.Parent = gui
+	RetroTheme.StylePanel(panel, RetroTheme.Colors.Teal, 7)
 
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 6)
-	c.Parent = panel
-	local s = Instance.new("UIStroke")
-	s.Color = Color3.fromRGB(95, 195, 180)
-	s.Thickness = 2
-	s.Parent = panel
+	camTitleLbl, camCountLbl = RetroTheme.MakeHeaderBar(
+		panel,
+		"SWITCHBOARD // SECTOR 2 CCTV",
+		RetroTheme.Colors.Teal,
+		"CAM 1/1"
+	)
 
-	camTitleLbl = Instance.new("TextLabel")
-	camTitleLbl.Position = UDim2.fromOffset(12, 8)
-	camTitleLbl.Size = UDim2.new(1, -90, 0, 20)
-	camTitleLbl.BackgroundTransparency = 1
-	camTitleLbl.Font = Enum.Font.Code
-	camTitleLbl.TextSize = 13
-	camTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
-	camTitleLbl.TextColor3 = Color3.fromRGB(130, 235, 220)
-	camTitleLbl.Text = "SWITCHBOARD CCTV // SECTOR 2"
-	camTitleLbl.Parent = panel
-
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Position = UDim2.new(1, -76, 0, 6)
-	closeBtn.Size = UDim2.fromOffset(66, 24)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(65, 24, 24)
-	closeBtn.Font = Enum.Font.Code
-	closeBtn.TextSize = 11
-	closeBtn.TextColor3 = Color3.fromRGB(255, 210, 205)
-	closeBtn.Text = "[G] EXIT"
-	closeBtn.Parent = panel
-	closeBtn.MouseButton1Click:Connect(function()
-		setConsoleOpen(false)
-	end)
-
-	-- Waveform Analyzer Strip (16 live oscilloscope bars)
+	-- Recessed CRT Waveform Analyzer Strip (16 live oscilloscope bars + scanlines)
 	local waveBox = Instance.new("Frame")
-	waveBox.Position = UDim2.fromOffset(12, 34)
-	waveBox.Size = UDim2.new(1, -24, 0, 52)
-	waveBox.BackgroundColor3 = Color3.fromRGB(7, 13, 12)
+	waveBox.Position = UDim2.fromOffset(12, 42)
+	waveBox.Size = UDim2.new(1, -24, 0, 56)
 	waveBox.Parent = panel
+	RetroTheme.StyleCRTScreen(waveBox, RetroTheme.Colors.SlotBorder)
 
 	waveBars = {}
 	for i = 1, 16 do
@@ -158,48 +133,73 @@ local function buildUI()
 		bar.AnchorPoint = Vector2.new(0, 0.5)
 		bar.Position = UDim2.new((i - 1) / 16, 4, 0.5, 0)
 		bar.Size = UDim2.new(1 / 16, -8, 0.4, 0)
-		bar.BackgroundColor3 = Color3.fromRGB(80, 235, 165)
+		bar.BackgroundColor3 = RetroTheme.Colors.Success
 		bar.BorderSizePixel = 0
 		bar.Parent = waveBox
+		RetroTheme.MakeCorner(bar, 2)
 		waveBars[i] = bar
 	end
 
 	waveStatusLbl = Instance.new("TextLabel")
-	waveStatusLbl.Position = UDim2.fromOffset(12, 90)
+	waveStatusLbl.Position = UDim2.fromOffset(12, 102)
 	waveStatusLbl.Size = UDim2.new(1, -24, 0, 20)
 	waveStatusLbl.BackgroundTransparency = 1
-	waveStatusLbl.Font = Enum.Font.Code
+	waveStatusLbl.Font = RetroTheme.Font
 	waveStatusLbl.TextSize = 12
-	waveStatusLbl.TextColor3 = Color3.fromRGB(95, 235, 175)
-	waveStatusLbl.Text = "WAVEFORM: NORMAL BIOMETRIC CARRIER"
+	waveStatusLbl.TextColor3 = RetroTheme.Colors.Success
+	waveStatusLbl.Text = "WAVEFORM: NORMAL BIOMETRIC CARRIER (CLEAR)"
 	waveStatusLbl.Parent = panel
 
 	local prevBtn = Instance.new("TextButton")
-	prevBtn.Position = UDim2.fromOffset(12, 114)
-	prevBtn.Size = UDim2.fromOffset(130, 28)
-	prevBtn.BackgroundColor3 = Color3.fromRGB(22, 36, 36)
-	prevBtn.Font = Enum.Font.Code
+	prevBtn.Position = UDim2.fromOffset(12, 126)
+	prevBtn.Size = UDim2.fromOffset(146, 44)
 	prevBtn.TextSize = 12
-	prevBtn.TextColor3 = Color3.fromRGB(215, 235, 235)
 	prevBtn.Text = "< [A] PREV CAM"
 	prevBtn.Parent = panel
+	RetroTheme.StyleButton(prevBtn, "default", false)
 	prevBtn.MouseButton1Click:Connect(function()
 		camIdx -= 1
 		applyCam()
 	end)
 
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.AnchorPoint = Vector2.new(0.5, 0)
+	closeBtn.Position = UDim2.new(0.5, 0, 0, 126)
+	closeBtn.Size = UDim2.fromOffset(140, 44)
+	closeBtn.TextSize = 12
+	closeBtn.Text = "[G] / [ESC] EXIT"
+	closeBtn.Parent = panel
+	RetroTheme.StyleButton(closeBtn, "danger", false)
+	closeBtn.MouseButton1Click:Connect(function()
+		setConsoleOpen(false)
+	end)
+
 	local nextBtn = Instance.new("TextButton")
-	nextBtn.Position = UDim2.new(1, -142, 0, 114)
-	nextBtn.Size = UDim2.fromOffset(130, 28)
-	nextBtn.BackgroundColor3 = Color3.fromRGB(22, 36, 36)
-	nextBtn.Font = Enum.Font.Code
+	nextBtn.Position = UDim2.new(1, -158, 0, 126)
+	nextBtn.Size = UDim2.fromOffset(146, 44)
 	nextBtn.TextSize = 12
-	nextBtn.TextColor3 = Color3.fromRGB(215, 235, 235)
 	nextBtn.Text = "NEXT CAM [D] >"
 	nextBtn.Parent = panel
+	RetroTheme.StyleButton(nextBtn, "default", false)
 	nextBtn.MouseButton1Click:Connect(function()
 		camIdx += 1
 		applyCam()
+	end)
+
+	RetroTheme.RegisterModal("Switchboard", function()
+		if consoleOpen then
+			setConsoleOpen(false)
+		end
+	end)
+
+	RetroTheme.AttachResponsiveScale(gui, function(compact: boolean)
+		if compact then
+			pagerBtn.Position = UDim2.new(1, -14, 1, -66)
+			pagerBtn.Size = UDim2.fromOffset(104, 44)
+		else
+			pagerBtn.Position = UDim2.new(1, -154, 1, -18)
+			pagerBtn.Size = UDim2.fromOffset(126, 44)
+		end
 	end)
 end
 
@@ -212,11 +212,11 @@ function SwitchboardController.Start()
 	buildUI()
 	refreshCams()
 
-	-- Open console when interacting with Rail-Car Console ProximityPrompt
 	local function bindRailConsole(inst: Instance)
 		local prompt = inst:FindFirstChildWhichIsA("ProximityPrompt", true)
 		if prompt then
 			prompt.Triggered:Connect(function()
+				SoundServiceController.Play2D("UIButtonClick")
 				setConsoleOpen(true)
 			end)
 		end
@@ -231,21 +231,23 @@ function SwitchboardController.Start()
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.G then
+			SoundServiceController.Play2D("UIButtonClick", 0.7)
 			setConsoleOpen(not consoleOpen)
 		elseif consoleOpen then
 			if input.KeyCode == Enum.KeyCode.Escape then
 				setConsoleOpen(false)
 			elseif input.KeyCode == Enum.KeyCode.A or input.KeyCode == Enum.KeyCode.Left then
+				SoundServiceController.Play2D("UIButtonClick", 0.65)
 				camIdx -= 1
 				applyCam()
 			elseif input.KeyCode == Enum.KeyCode.D or input.KeyCode == Enum.KeyCode.Right then
+				SoundServiceController.Play2D("UIButtonClick", 0.65)
 				camIdx += 1
 				applyCam()
 			end
 		end
 	end)
 
-	-- Animate live Cantor Waveform Analyzer (smooth green sine vs jagged red flat-top spike!)
 	RunService.RenderStepped:Connect(function()
 		if not consoleOpen then
 			return
@@ -257,23 +259,22 @@ function SwitchboardController.Start()
 		local now = os.clock()
 		local mimicSpike = localPlayer:GetAttribute("CantorWaveformSpike") == true
 		if mimicSpike then
-			waveStatusLbl.Text = "!! FLAT-TOP SYNTHETIC SPIKE — THE CANTOR DETECTED !!"
-			waveStatusLbl.TextColor3 = Color3.fromRGB(255, 85, 70)
+			waveStatusLbl.Text = "!! CANTOR DETECTED: FLAT-TOP SYNTHETIC SPIKE !!"
+			waveStatusLbl.TextColor3 = RetroTheme.Colors.Danger
 		else
 			waveStatusLbl.Text = "WAVEFORM: NORMAL BIOMETRIC CARRIER (CLEAR)"
-			waveStatusLbl.TextColor3 = Color3.fromRGB(95, 235, 175)
+			waveStatusLbl.TextColor3 = RetroTheme.Colors.Success
 		end
 
 		for i, bar in ipairs(waveBars) do
 			if mimicSpike then
-				-- Flat-topped synthetic square-wave spikes
-				local sq = if math.sin(now * 9 + i * 0.7) >= 0 then 0.92 else 0.14
+				local sq = if math.sin(now * 9 + i * 0.7) >= 0 then 0.9 else 0.14
 				bar.Size = UDim2.new(1 / 16, -8, sq, 0)
-				bar.BackgroundColor3 = Color3.fromRGB(255, 78, 65)
+				bar.BackgroundColor3 = RetroTheme.Colors.Danger
 			else
 				local s = 0.25 + (math.sin(now * 4 + i * 0.55) * 0.5 + 0.5) * 0.5
 				bar.Size = UDim2.new(1 / 16, -8, s, 0)
-				bar.BackgroundColor3 = Color3.fromRGB(80, 235, 165)
+				bar.BackgroundColor3 = RetroTheme.Colors.Success
 			end
 		end
 	end)
